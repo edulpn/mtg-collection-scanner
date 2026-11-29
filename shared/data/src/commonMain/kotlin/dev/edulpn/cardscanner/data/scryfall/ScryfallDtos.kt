@@ -33,3 +33,12 @@ data class SetDto(
     @SerialName("icon_svg_uri") val iconSvgUri: String? = null,
     val digital: Boolean = false,
 )
+
+@Serializable
+data class MigrationDto(
+    val id: String,
+    @SerialName("migration_strategy") val strategy: String,
+    @SerialName("old_scryfall_id") val oldId: String,
+    @SerialName("new_scryfall_id") val newId: String? = null,
+    @SerialName("performed_at") val performedAt: String? = null,
+)

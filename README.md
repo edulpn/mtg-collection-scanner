@@ -18,3 +18,13 @@ Scryfall.
 
 This app is unofficial Fan Content permitted under the Fan Content Policy. It is not approved or endorsed by Wizards.
 Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
+
+## Building
+
+Requirements: JDK 21 (`JAVA_HOME` set) and the Android SDK with platform 37. Xcode is only needed for iOS targets.
+
+```bash
+./gradlew jvmTest                      # all shared unit tests, fast
+./gradlew :androidApp:installDebug     # install on a connected phone
+./gradlew check                        # everything CI runs (on macOS this also runs iOS simulator tests)
+```

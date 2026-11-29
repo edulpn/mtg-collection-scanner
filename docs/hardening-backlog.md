@@ -32,6 +32,10 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **`bestMissingSlot` tie with no preference.** A slot with no preferred printing ties with a slot preferring a different printing, so slot id decides. The slot with no preference should probably win. [M1a Task 5]
 - **`AddCopies.Request(count < 1)`** throws `IllegalArgumentException`, not a `CollectionError`. [M1a Task 5]
 
+- **`collection.db` has no foreign keys.** `card_copy.container_id`, `deck_slot.deck_id`/`copy_id` and `batch_event.batch_id` are unchecked, so integrity rests on `CollectionState` alone. Add FKs or record the choice. [M1a Task 9]
+- **`markUndone` is unguarded.** It silently updates 0 rows for an unknown `undoesBatchId` and overwrites an existing `undone_by_id`; only the ledger prevents both. [M1a Task 9]
+- **Unknown event types fail to decode.** `ignoreUnknownKeys` doesn't cover an unknown event `type`, so a log written by a newer app version throws on read (matters for restoring newer backups, §9). [M1a Task 9]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
@@ -50,6 +54,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Ledger tests.** No test checks that concurrent commits are serialized (launch several at once, check history and state). `aFailedWriteChangesNothing` doesn't assert `store.commits == 0` or an empty history. [M1a Task 4]
 
 - **Slot fill tests.** `AddEditRemoveTest` doesn't cover the zone-order or slot-id tie-breaks, or `fillSlot` with an explicit `slotId` and its rejection paths. Check after Task 8 whether the property tests cover `moveCopy` and `returnTarget` directly. [M1a Task 5]
+
+- **Store rollback test.** `aFailingBatchLeavesNothingBehind` fails on a duplicate `CopyAdded`, before the log insert. Add a case where state writes succeed and the log write fails (reused batch id) and assert state is unchanged. [M1a Task 9]
 
 ## Spec and code alignment
 

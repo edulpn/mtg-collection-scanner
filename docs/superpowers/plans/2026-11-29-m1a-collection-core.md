@@ -2729,7 +2729,7 @@ This task covers four things:
   - Its child folders and decks move up to its parent.
   - Decks whose home was this folder get its parent, or Unsorted, as their home.
 - **Deleting a deck:**
-  - Its cards return to their origins, which is the same as Dismantle.
+  - Its cards return to their origins, like Dismantle, but they keep those origins, because the deck won't exist to return to.
   - Then its slots are removed and the deck is deleted.
 - **Undo:** every deletion is one batch, so a single undo restores everything.
 
@@ -2983,7 +2983,8 @@ class ManageContainers(
                     }
                     is Container.Deck -> {
                         current.copiesIn(id).forEach { copy ->
-                            moveCopy(copy.id, state.returnTarget(copy)?.takeIf { it != id } ?: ContainerId.UNSORTED)
+                            // recordOrigin = false: the deck is gone, so it mustn't become anyone's origin.
+                            moveCopy(copy.id, state.returnTarget(copy)?.takeIf { it != id } ?: ContainerId.UNSORTED, recordOrigin = false)
                         }
                         state.slotsOf(id).forEach { emit(SlotRemoved(it)) }
                     }
@@ -4410,13 +4411,20 @@ class ApplyScryfallMigrationsTest {
     }
 
     @Test
-    fun aMergeToAPrintingTheCatalogLacksIsSkipped() = runTest {
+    fun aMergeToAPrintingTheCatalogLacksIsRetriedOnceTheCatalogHasIt() = runTest {
         ledger.commit("seed") { listOf(CopyAdded(aCopy(1, printing = old, finish = Finish.FOIL))) }
         source.migrations = listOf(merge("m1", from = 1, to = 99))
 
         apply()
 
         assertEquals(old.id, ledger.current().copies.getValue(CopyId("copy-1")).printingId)
+        assertEquals(null, checkpoint.lastId)
+
+        val arrived = aPrinting(99, name = "Sol Ring", oracle = 1, finishes = setOf(Finish.FOIL))
+        catalog.printings = listOf(merged, otherCard, arrived)
+        apply()
+
+        assertEquals(arrived.id, ledger.current().copies.getValue(CopyId("copy-1")).printingId)
         assertEquals("m1", checkpoint.lastId)
     }
 }
@@ -4550,7 +4558,7 @@ interface MigrationCheckpoint {
  * Keeps `collection.db` pointing at live Scryfall ids (spec §7.3 step 5). Merged ids are rewritten in one undoable
  * batch. A copy keeps its finish when the new printing has it, and otherwise takes the new printing's first finish.
  * Deleted ids are left alone and reported, so the UI can ask the user to pick a printing. Merges to printings the
- * catalog doesn't have yet are skipped.
+ * catalog doesn't have yet are skipped and retried on the next run.
  */
 class ApplyScryfallMigrations(
     private val ledger: CollectionLedger,
@@ -4571,9 +4579,11 @@ class ApplyScryfallMigrations(
         val before = ledger.current()
         val referenced = before.copies.values.map { it.printingId } + before.slots.values.mapNotNull { it.preferredPrintingId }
         val replacements = mutableMapOf<PrintingId, Printing>()
+        var waitingForCatalog = false
         referenced.toSet().forEach { old ->
             val target = resolve(old, merges) ?: return@forEach
-            catalog.printing(target)?.let { replacements[old] = it }
+            val printing = catalog.printing(target)
+            if (printing == null) waitingForCatalog = true else replacements[old] = printing
         }
 
         var updatedCopies = 0
@@ -4584,7 +4594,7 @@ class ApplyScryfallMigrations(
                 val edited = mutableMapOf<CopyId, Copy>()
                 current.copies.values.sortedBy { it.id.value }.forEach { copy ->
                     val printing = replacements[copy.printingId] ?: return@forEach
-                    val finish = if (copy.finish in printing.finishes) copy.finish else printing.finishes.first()
+                    val finish = printing.requireFinish(if (copy.finish in printing.finishes) copy.finish else printing.finishes.first())
                     val after = copy.copy(printingId = printing.id, oracleId = printing.oracleId, finish = finish)
                     events += CopyEdited(copy, after)
                     edited[copy.id] = after
@@ -4593,7 +4603,11 @@ class ApplyScryfallMigrations(
                     val filler = slot.copyId?.let { edited[it] ?: current.copies.getValue(it) }
                     val preferred = slot.preferredPrintingId?.let { replacements[it] }
                     val oracle = filler?.oracleId ?: preferred?.oracleId ?: slot.oracleId
-                    val preferredId = preferred?.takeIf { it.oracleId == oracle }?.id ?: slot.preferredPrintingId
+                    val preferredId = when {
+                        preferred == null -> slot.preferredPrintingId
+                        preferred.oracleId == oracle -> preferred.id
+                        else -> null // merged into another card than the slot's: drop the dead id
+                    }
                     val after = slot.copy(oracleId = oracle, preferredPrintingId = preferredId)
                     if (after != slot) events += SlotEdited(slot, after)
                 }
@@ -4602,7 +4616,10 @@ class ApplyScryfallMigrations(
                 events
             }
         }
-        checkpoint.setLastAppliedId(migrations.last().id)
+        // Scryfall lists a merge before its bulk file (and so our catalog) has the new printing. Until every merge could
+        // be applied, keep the checkpoint where it was, so the next run reads these migrations again. Re-running is safe:
+        // merges already applied no longer match any copy.
+        if (!waitingForCatalog) checkpoint.setLastAppliedId(migrations.last().id)
         val onDeleted = ledger.current().copies.values.filter { it.printingId in deleted }.map { it.id }.sortedBy { it.value }
         return Result(updatedCopies, updatedSlots, onDeleted)
     }

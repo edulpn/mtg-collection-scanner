@@ -11,6 +11,12 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **Art Series over-fetch is a heuristic.** Search fetches `limit * 2` matches and sorts Art Series last. If more than `limit` Art Series matches outscore every real card, real cards can still drop out of the results. Fix properly by letting the matcher skip or penalise Art Series oracle IDs, so the limit counts real cards only. [PR #1 review]
 
+- **Deleted-printing reports are one-shot, and migration batches can be undone.** `ApplyScryfallMigrations` reports copies on printings Scryfall deleted only once, then moves its checkpoint on. A user can also undo the "Scryfall card updates" batch, and nothing re-applies it. In M1b:
+  - Find "needs attention" copies by "printing missing from the catalog", not from the report.
+  - Hide or block undo of migration batches.
+
+  [PR #2 review]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]

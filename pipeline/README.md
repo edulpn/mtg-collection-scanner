@@ -6,4 +6,10 @@ Jobs that run in GitHub Actions on this repository. None of them publish Scryfal
   `default_cards` timestamp and URL plus a hash of the fields the app's catalog uses. The app reads it on launch
   to decide whether to re-download the catalog from Scryfall (spec §7.4).
 
-Tests: `pytest pipeline` (stdlib only; pytest is the single dev dependency).
+The job validates everything it publishes: the download URL must be `https://data.scryfall.io/…`, timestamps,
+sizes and set codes must have the expected shape, and the download is capped at 1 GiB. Anything unexpected fails
+the run, so the last good manifest stays published.
+
+Tests: `pip install --require-hashes -r pipeline/requirements-dev.txt`, then `pytest pipeline` (the job itself is
+stdlib only). `requirements-dev.txt` is generated from `requirements-dev.in` with
+`pip-compile --generate-hashes --allow-unsafe --strip-extras --no-emit-index-url`.

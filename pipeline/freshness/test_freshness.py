@@ -1,7 +1,20 @@
 import json
 from datetime import datetime, timezone
 
-from freshness import build_manifest, gameplay_hash, newest_set, recommend
+import io
+
+import pytest
+
+from freshness import (
+    build_manifest,
+    copy_capped,
+    gameplay_hash,
+    load_previous,
+    newest_set,
+    recommend,
+    validate_bulk,
+    validate_newest_set,
+)
 
 SOL_RING = {
     "object": "card", "id": "0afa0e33-4804-4b00-b625-c2d6b61090fc", "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
@@ -88,3 +101,72 @@ def test_manifest_shape():
         "recommendation": "full",
         "artIndex": None,
     }
+
+
+GOOD_BULK = {
+    "updated_at": "2026-11-29T10:06:25.324+00:00",
+    "download_uri": "https://data.scryfall.io/default-cards/default-cards-20261129100625.json",
+    "jsonl_download_uri": "https://data.scryfall.io/default-cards/default-cards-20261129100625.jsonl.gz",
+    "compressed_size": 81334802,
+}
+
+
+def test_validate_bulk_accepts_scryfall_metadata():
+    assert validate_bulk(GOOD_BULK) == {
+        "updated_at": "2026-11-29T10:06:25.324+00:00",
+        "download_uri": "https://data.scryfall.io/default-cards/default-cards-20261129100625.jsonl.gz",
+        "compressed_size": 81334802,
+    }
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"jsonl_download_uri": "http://data.scryfall.io/x.jsonl.gz"},
+        {"jsonl_download_uri": "https://evil.example/x.jsonl.gz"},
+        {"jsonl_download_uri": "https://data.scryfall.io.evil.example/x.jsonl.gz"},
+        {"jsonl_download_uri": "https://user@data.scryfall.io/x.jsonl.gz"},
+        {"jsonl_download_uri": "https://data.scryfall.io/" + "a" * 600},
+        {"jsonl_download_uri": "https://data.scryfall.io/<script>.gz"},
+        {"updated_at": "<script>alert(1)</script>"},
+        {"updated_at": 12},
+        {"compressed_size": {"a": 1}},
+        {"compressed_size": True},
+        {"compressed_size": -1},
+    ],
+)
+def test_validate_bulk_rejects_hostile_metadata(override):
+    with pytest.raises(ValueError):
+        validate_bulk({**GOOD_BULK, **override})
+
+
+def test_validate_bulk_falls_back_to_download_uri():
+    bulk = {k: v for k, v in GOOD_BULK.items() if k != "jsonl_download_uri"}
+    assert validate_bulk(bulk)["download_uri"] == GOOD_BULK["download_uri"]
+
+
+def test_validate_newest_set():
+    assert validate_newest_set({"code": "trk", "releasedAt": "2026-11-13"}) == {"code": "trk", "releasedAt": "2026-11-13"}
+    assert validate_newest_set(None) is None
+    for bad in ({"code": "<img onerror=x>", "releasedAt": "2026-11-13"}, {"code": "trk", "releasedAt": "soon"}):
+        with pytest.raises(ValueError):
+            validate_newest_set(bad)
+
+
+def test_load_previous_tolerates_missing_or_malformed_files(tmp_path):
+    assert load_previous(None) is None
+    assert load_previous(tmp_path / "missing.json") is None
+    for content in ("not json", "[1, 2]", '"text"', '{"scryfall": "oops"}'):
+        path = tmp_path / "previous.json"
+        path.write_text(content)
+        assert load_previous(path) is None
+    path.write_text('{"scryfall": {"gameplayHash": "sha256:x"}}')
+    assert load_previous(path) == {"scryfall": {"gameplayHash": "sha256:x"}}
+
+
+def test_copy_capped_stops_oversized_downloads():
+    out = io.BytesIO()
+    assert copy_capped(io.BytesIO(b"x" * 10), out, limit=10, chunk=4) == 10
+    assert out.getvalue() == b"x" * 10
+    with pytest.raises(ValueError):
+        copy_capped(io.BytesIO(b"x" * 11), io.BytesIO(), limit=10, chunk=4)

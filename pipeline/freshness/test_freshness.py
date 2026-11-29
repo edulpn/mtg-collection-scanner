@@ -140,9 +140,11 @@ def test_validate_bulk_rejects_hostile_metadata(override):
         validate_bulk({**GOOD_BULK, **override})
 
 
-def test_validate_bulk_falls_back_to_download_uri():
+def test_validate_bulk_requires_the_json_lines_file():
+    # download_uri is a single JSON array; the app and the hash both read JSON Lines.
     bulk = {k: v for k, v in GOOD_BULK.items() if k != "jsonl_download_uri"}
-    assert validate_bulk(bulk)["download_uri"] == GOOD_BULK["download_uri"]
+    with pytest.raises(ValueError):
+        validate_bulk(bulk)
 
 
 def test_validate_newest_set():

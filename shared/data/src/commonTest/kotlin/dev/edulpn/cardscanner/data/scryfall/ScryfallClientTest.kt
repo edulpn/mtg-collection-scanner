@@ -104,4 +104,14 @@ class ScryfallClientTest {
         assertEquals(bytes.toList(), fileSystem.read(target) { readByteArray() }.toList())
         assertEquals(bytes.size.toLong(), lastProgress)
     }
+
+    @Test
+    fun bulkItemsWithoutAJsonLinesFileAreRejected() {
+        val jsonArrayOnly = BulkDataDto(
+            type = "default_cards",
+            updatedAt = "2026-11-29T10:06:25.324+00:00",
+            downloadUri = "https://data.scryfall.io/default-cards/default-cards-20261129100625.json",
+        )
+        assertFailsWith<IllegalArgumentException> { jsonArrayOnly.fileUri }
+    }
 }

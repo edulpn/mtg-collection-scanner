@@ -96,7 +96,8 @@ def validate_bulk(bulk: dict) -> dict:
 
     Raises ValueError for anything unexpected; the job then fails and the last good manifest stays published.
     """
-    uri = bulk.get("jsonl_download_uri") or bulk.get("download_uri")
+    # Only the JSON Lines file: download_uri is one JSON array, which neither this job nor the app reads.
+    uri = bulk.get("jsonl_download_uri")
     if not isinstance(uri, str) or len(uri) > MAX_URI_LENGTH:
         raise ValueError("bad download URI")
     parts = urlsplit(uri)

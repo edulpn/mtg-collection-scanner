@@ -99,4 +99,14 @@ class SqlCatalogStoreTest {
         assertEquals(rows[1].printing, store.printing(rows[1].printing.id))
         assertFalse(store.printing(rows[0].printing.id)!!.isArtSeries)
     }
+
+    @Test
+    fun anUnreadableCatalogIsDiscardedInsteadOfCrashing() = runTest {
+        files.prepare()
+        FileSystem.SYSTEM.write(files.current) { writeUtf8("this is not a SQLite database, just junk bytes ".repeat(200)) }
+
+        assertNull(store.meta())
+        assertEquals(emptyList(), store.allNames())
+        assertFalse(FileSystem.SYSTEM.exists(files.current))
+    }
 }

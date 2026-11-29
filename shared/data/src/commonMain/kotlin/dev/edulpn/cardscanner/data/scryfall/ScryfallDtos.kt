@@ -19,7 +19,8 @@ data class BulkDataDto(
     @SerialName("compressed_size") val compressedSize: Long? = null,
 ) {
     val fileUri: String
-        get() = requireNotNull(jsonlDownloadUri ?: downloadUri) { "Bulk item $type has no download URI" }
+        // Only the JSON Lines file works: download_uri is one large JSON array, which the catalog builder can't stream.
+        get() = requireNotNull(jsonlDownloadUri) { "Bulk item $type has no JSON Lines download" }
 }
 
 @Serializable

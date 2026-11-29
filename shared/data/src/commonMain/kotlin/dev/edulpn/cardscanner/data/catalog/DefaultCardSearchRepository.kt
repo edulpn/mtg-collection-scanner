@@ -26,7 +26,8 @@ class DefaultCardSearchRepository(
     override suspend fun search(query: String, limit: Int): List<CardSearchResult> {
         if (query.trim().length < MIN_QUERY_LENGTH) return emptyList()
         val matcher = matcher() ?: return emptyList()
-        // Over-fetch so Art Series cards, which rank last, can't crowd real cards out of the limit.
+        // Over-fetch so Art Series cards, which rank last, rarely crowd real cards out of the limit. It's a
+        // heuristic: more than `limit` Art Series matches above every real card can still push real cards out.
         val matches = withContext(compute) { matcher.match(query, limit * 2) }
         return matches
             .mapNotNull { match ->

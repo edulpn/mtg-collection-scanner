@@ -46,14 +46,19 @@ class CatalogDatabaseHolder(
         database?.let { return it }
         if (!files.fileSystem.exists(files.current)) return null
 
-        val opened = driverFactory.open(files.current)
-        val candidate = CatalogDatabase(opened)
-        val schema = candidate.catalogQueries.metaValue(MetaKeys.SCHEMA_VERSION).executeAsOneOrNull()?.toIntOrNull()
-        if (schema != CATALOG_SCHEMA_VERSION) {
-            opened.close()
+        var opened: SqlDriver? = null
+        val schema = try {
+            opened = driverFactory.open(files.current)
+            CatalogDatabase(opened).catalogQueries.metaValue(MetaKeys.SCHEMA_VERSION).executeAsOneOrNull()?.toIntOrNull()
+        } catch (_: Exception) {
+            null // Unreadable or corrupt: treat it like a missing catalog so the app downloads a fresh one.
+        }
+        if (opened == null || schema != CATALOG_SCHEMA_VERSION) {
+            runCatching { opened?.close() }
             files.deleteWithSidecars(files.current)
             return null
         }
+        val candidate = CatalogDatabase(opened)
         driver = opened
         database = candidate
         return candidate

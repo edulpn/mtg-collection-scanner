@@ -1,6 +1,6 @@
 # Hardening backlog
 
-Non-critical items raised during the M0 task reviews (and implementer reports) that didn't block a merge. Each one is a candidate for a later hardening pass. Source in brackets.
+Review findings (and implementer notes) that were deliberately left unfixed when their task merged. Each entry is written up before the task is marked complete, so the hardening pass has the full list. Source in brackets.
 
 ## Correctness edge cases
 

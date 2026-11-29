@@ -78,6 +78,9 @@ Review findings (and implementer notes) that were deliberately left unfixed when
   - The undo property only undoes the most recent batch.
   - FillMissing and Dismantle succeed rarely under random actions (tens of batches per few hundred tries).
 
+- **SQL property test never restarts the ledger.** `SqlCollectionPropertiesTest` reloads through a fresh `SqlCollectionStore` on the same database, but never builds a second `CollectionLedger` over it to check the log and undo still work after a restart. [M1a Task 11]
+- **`UuidIdGeneratorTest` doesn't check the version nibble or variant bits.** [M1a Task 11]
+
 ## Spec and code alignment
 
 - **Accept header.** Spec §7.6 says `Accept: application/json`, but the client sends `application/json;q=0.9,*/*;q=0.8`. Pick one and align the spec or the code. [Task 5 review]

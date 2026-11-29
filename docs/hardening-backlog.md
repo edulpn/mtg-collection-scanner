@@ -17,6 +17,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
   [PR #2 review]
 
+- **`Copy.acquiredOn` accepts impossible dates.** `ISO_DATE` checks only the `YYYY-MM-DD` pattern, so `2026-13-45` passes. Check month and day ranges or parse the date. [M1a Task 1]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
@@ -26,11 +28,15 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **Koin `verify()` skips interface-bound definitions.** It checks only the constructor of each definition's declared type and ignores qualifiers. That leaves seven lambda definitions unchecked: `CatalogStore`, `CatalogInstaller`, `FreshnessSource`, `CardSearchRepository`, `HttpClientEngine`, `CatalogDriverFactory` and `NetworkStatus`. As a result the `Context` and `StateFlow` entries in `extraTypes` do nothing. Add a `shared/app` jvmTest that starts Koin with `appModules()` plus a JVM fake platform module and resolves each interface and both ViewModels. [Task 12 review]
 
+- **`aCopy(finish = …)` skips `requireFinish`.** The fixture can build copies with a finish their printing lacks, so a test could pass on state the app forbids. [M1a Task 1]
+
 ## Spec and code alignment
 
 - **Accept header.** Spec §7.6 says `Accept: application/json`, but the client sends `application/json;q=0.9,*/*;q=0.8`. Pick one and align the spec or the code. [Task 5 review]
 
 - **Coil image requests skip our headers.** Card images load through Coil's default `coil-network-ktor3` client, without `User-Agent: CardScanner/<version>` or our `Accept` header. Spec §10.1 says "every request". Configure a singleton `ImageLoader` that reuses our HttpClient or headers. [Task 12 review]
+
+- **`acquiredAt` vs `acquiredOn`.** Spec §6.2 names the field `acquiredAt?`; the code uses `acquiredOn` (a date, not an instant). Update the spec wording. [M1a Task 1]
 
 ## Build hygiene
 

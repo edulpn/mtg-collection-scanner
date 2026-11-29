@@ -114,7 +114,11 @@ CameraSource ─frames─▶ CardLocator ─flattened card─▶ CaptureTrigger 
 ```
 
 ### 5.1 Scan modes
-- **Stand mode.** A one-time calibration: the owner places a card and taps its four corners. The result is stored as a perspective transform. The stand's CadQuery geometry (camera distance, card position) gives a sensible starting point for this.
+- **Stand mode.** The stand (`hardware/stand/card_scanner.py`) holds the phone face-up with its main lens 140 mm above the empty tray floor, centred over the card. Cards are tossed in face-up and **stack**, up to 80 sleeved cards (about 44 mm), so the top card moves from about 140 mm to about 96 mm from the lens as the pile grows. That's why a fixed perspective transform is **not** used:
+  - A one-time calibration stores a **search area** (the tray opening in the image), the expected card orientation, and the range of expected card sizes.
+  - Each capture detects the outline of the top card within that area. The search area also limits the motion trigger (§5.3).
+  - Focus is triggered at the card centre for every capture (§5.4), because the distance changes from card to card.
+  - The 1 mm per-side clearance in the tray keeps cards aligned. A card can still land rotated 180°, so both orientations are tried and the more confident result is kept.
 - **Handheld mode.** The card's outline (four corners) is detected in every frame. A capture only happens when that outline is stable and big enough.
 - Both modes produce the same **flattened card image** at a fixed resolution. Nothing after the `CardLocator` knows which mode produced it.
 
@@ -139,7 +143,8 @@ The template regions on the flattened image are: name bar, art box, type line an
 - Thresholds and timings are constructor parameters. Tests replay recorded frame-difference sequences instead of using a real camera.
 
 ### 5.4 Glare handling (ambient light only, no flash)
-- On capture, the app takes a **burst of 3 frames** with focus locked and exposure compensation at roughly −1, 0 and +0.7 EV.
+- On capture, the app runs one autofocus at the card centre, locks focus, and takes a **burst of 3 frames** at exposure compensation of roughly −1, 0 and +0.7 EV. Focus is unlocked again after the burst.
+- At the shortest stand distance (about 96 mm), M2 checks that the Pixel 10 Pro's main camera still focuses. If it doesn't, the camera choice moves to the lens that supports close focus.
 - **Glare score per region:** the fraction of near-saturated, low-chroma pixels in that region (name bar, art box, set symbol, collector line).
 - Each clue extractor reads its region only from the frames where that region is clean enough. Text from several frames is combined by agreement weighted by confidence.
 - If every frame is glared for a region, that clue is simply missing and the resolver relies on the others.
@@ -182,7 +187,7 @@ Each extractor returns zero or more clues, each with a confidence value:
 - Cards marked needs review stay in a session inbox, so they can be resolved after the scan is finished.
 
 ### 5.9 Performance targets
-Measured on the reference device (§14): a mid-range Android phone from 2022 or newer.
+Measured on the reference device (§14): a Google Pixel 10 Pro, the phone the stand is built for.
 
 | Metric | Target |
 |---|---|
@@ -425,8 +430,8 @@ The first run requires this download, on Wi-Fi by default, before scanning can s
 
 ## 14. Open inputs (none block the spec)
 - **App name.** The placeholder is `dev.edulpn.cardscanner`. A final name is chosen before the first store release.
-- **Reference device.** The placeholder is "a mid-range Android phone from 2022 or newer". The owner will name the actual phone, and §5.9 is measured on it.
-- **Stand CadQuery model.** The owner will add it to `hardware/stand/`. It's used for default calibration and the future polarizer mount.
+- **Reference device.** The Pixel 10 Pro, taken from the stand's `PHONE` preset. The owner should confirm this is the phone used for scanning.
+- **Stand CadQuery model.** Now in `hardware/stand/card_scanner.py`. It's used for stand-mode defaults (§5.1) and as the base for the future polarizer mount.
 - **Sample exports** from Mythic Tools and ManaBox. Needed before M4.
 - **Photo corpus.** About 300 local photos of sleeved cards in the stand. Needed at the start of M3.
 

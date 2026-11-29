@@ -71,6 +71,13 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **Migration tests.** Missing: a migrated copy that keeps its finish, a slot with no filler whose preferred printing merges into another card, invariant checks after the first test. [M1a Task 10]
 
+- **Property tests are weaker than they look** (`CollectionHarness`, `CollectionActions`): [M1a Task 8]
+  - `run` treats every `CollectionError` as a rejection. A broken invariant surfaces as `InvalidOperation` from `applyAll`, so a use case that always builds an invalid plan would just look "rejected". Fail on invariant-violation errors, or assert a minimum success rate per action type. (A review probe found every action succeeding sometimes and only expected rejections.)
+  - The generator skips `ManageContainers.rename`/`moveInto`/`updateDeck`, `ManageSlots.setZone`/`setPreferredPrinting` and `ApplyScryfallMigrations`, so "no cycles" is never exercised randomly. Move, Return and Remove act on one copy; Add sends one request.
+  - `quantitiesAlwaysEqualTheNumberOfCopies` checks only the final state and is built on `copiesIn`, so it can hardly fail.
+  - The undo property only undoes the most recent batch.
+  - FillMissing and Dismantle succeed rarely under random actions (tens of batches per few hundred tries).
+
 ## Spec and code alignment
 
 - **Accept header.** Spec §7.6 says `Accept: application/json`, but the client sends `application/json;q=0.9,*/*;q=0.8`. Pick one and align the spec or the code. [Task 5 review]

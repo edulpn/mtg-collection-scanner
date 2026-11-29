@@ -1,6 +1,6 @@
 # M0 Foundation Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** Run this plan as an Ultracode dynamic workflow, following **Execution** below. Don't use the Superpowers execution skills (`subagent-driven-development`, `executing-plans`) for it: the workflow is the only orchestrator. Steps use checkbox (`- [ ]`) syntax; tick each one as it's done.
 
 **Goal:** An Android app that downloads Scryfall's card catalog to the device, keeps it fresh through a CI-published freshness manifest, and finds any card by fuzzy name, including names misread by text recognition. It's built on the KMP module structure every later milestone uses.
 
@@ -32,6 +32,66 @@ A thin `:androidApp` host sits on top. The catalog is streamed from `data.scryfa
 - Card images are shown uncropped and unmodified (`ContentScale.Fit`) (§7.9).
 - Commits are authored as `edulpn <4682317+edulpn@users.noreply.github.com>` (already set in the repo's git config). **No trailers of any kind** in commit messages.
 - Work happens on branch `m0/foundation`, created from `docs/design-spec`. Never commit to `main`.
+
+---
+
+## Execution
+
+### Dependency graph
+
+| Task | Needs | Touches |
+|---|---|---|
+| 1 Scaffold + CI | — | root Gradle files, all `build.gradle.kts`, `androidApp/`, `ci.yml`, `README.md` |
+| 2 Domain vocabulary + fakes | 1 | `shared/domain`, `shared/testing` |
+| 3 Freshness policy + `RefreshCatalog` | 2 | `shared/domain` (`Freshness.kt`, `RefreshCatalog.kt`) |
+| 4 Name matcher | 2 | `shared/recognition` |
+| 5 Scryfall client | 1 | `shared/data/.../scryfall/` (5 files) |
+| 6 Card DTO + mapper | 2, 5 | `shared/data/.../scryfall/ScryfallCardDto.kt`, `.../catalog/`, test fixtures |
+| 7 Catalog DB | 5, 6 | `shared/data/.../catalog/`, `Catalog.sq`, `androidMain` driver |
+| 8 Builder, installer, freshness source | 5, 7 | `shared/data/.../catalog/`, `.../freshness/`, `androidMain` network status |
+| 9 Freshness pipeline | 1 | `pipeline/`, `freshness.yml`, `ci.yml` (append) |
+| 10 Card search repository | 4, 7 | `shared/data/.../catalog/DefaultCardSearchRepository.kt` |
+| 11 ViewModels | 3 | `shared/features` (ViewModels, `ViewState`, formatter) |
+| 12 Screens, Koin, app | 8, 10, 11 | `shared/features` (UI), `shared/app`, `androidApp` |
+
+Task 6 needs Task 5 because the mapper uses `ScryfallCardDto` next to Task 5's DTOs, and Task 7's test uses `SetDto`. Task 10 needs Task 7 only so it lands on a `data` module that already has the catalog package; its code doesn't call Task 7's classes.
+
+### Waves
+
+Run each wave's tasks in parallel. Start a wave only after every task in the previous one is merged.
+
+1. **Wave A:** Task 1. It's the version gate, so nothing starts until `./gradlew :androidApp:assembleDebug jvmTest` passes.
+2. **Wave B:** Tasks 2, 5, 9.
+3. **Wave C:** Tasks 3, 4, 6.
+4. **Wave D:** Tasks 7, 11.
+5. **Wave E:** Tasks 8, 10.
+6. **Wave F:** Task 12.
+
+That's at most three agents at once, which suits the medium dynamic-workflow size.
+
+### How each task runs
+
+- **One agent per task, in its own git worktree,** branched from the current tip of `m0/foundation`. Parallel Gradle builds in one checkout block each other on locks, so worktrees aren't optional.
+- **The implementing agent follows the task's steps exactly, test first.** It writes the failing test, sees it fail for the stated reason, implements, then sees it pass. If a step's code doesn't compile as written (a library API differs from what the plan assumed), the agent changes the smallest thing that fixes it and says so in the commit message. It must not weaken or delete a test to get it to pass.
+- **Test counts.** The "N earlier + M new" figures assume the tasks run in order. In a parallel wave, the check is "all tests pass and this task's new tests are among them".
+- **Review gate before merging.** A separate reviewer agent reads the task's diff against this plan and the spec sections it cites. It checks that nothing was skipped, nothing extra was added, the Global constraints hold, and the tests test real behavior. The reviewer sends findings back to the implementer. The task merges only when the reviewer passes it.
+- **Merging.** Each passed task is merged into `m0/foundation` with `git merge --no-ff`. Then `./gradlew jvmTest` runs on the merged tip before the next wave. If tasks in a wave conflict (only `ci.yml` and test helper files are likely), the orchestrator resolves the conflict on `m0/foundation` and reruns the tests.
+- **Commits** stay authored as edulpn, with no trailers, per the Global constraints. Worktrees are removed after their task is merged.
+
+### Stops for the owner
+
+The workflow pauses and asks the owner at each of these points, then continues with the rest:
+
+1. **Task 9 Step 7:** enabling GitHub Pages changes a repository setting.
+2. **Task 12 Step 8:** the phone checks need the owner's Pixel. The workflow prints the checklist and waits for the results.
+3. **The end:** push `m0/foundation`, then ask before opening a pull request. The owner merges it.
+
+### Done when
+
+The **Done when** list at the end of this plan is met, and the final report lists:
+- Every deviation from the plan's code and why.
+- Every version change made at the Task 1 gate.
+- Anything left unverified.
 
 ---
 

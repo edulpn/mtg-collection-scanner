@@ -36,6 +36,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **`markUndone` is unguarded.** It silently updates 0 rows for an unknown `undoesBatchId` and overwrites an existing `undone_by_id`; only the ledger prevents both. [M1a Task 9]
 - **Unknown event types fail to decode.** `ignoreUnknownKeys` doesn't cover an unknown event `type`, so a log written by a newer app version throws on read (matters for restoring newer backups, §9). [M1a Task 9]
 
+- **Dismantle can send copies into another deck.** A copy whose origin is another deck (moved deck to deck) goes back into that deck on Dismantle, possibly adding a slot there. That follows the spec literally; decide whether Dismantle should skip deck origins. The label's deck name is also read outside the commit. [M1a Task 6]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
@@ -57,6 +59,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **Store rollback test.** `aFailingBatchLeavesNothingBehind` fails on a duplicate `CopyAdded`, before the log insert. Add a case where state writes succeed and the log write fails (reused batch id) and assert state is unchanged. [M1a Task 9]
 
+- **Move/return/fill/dismantle tests.** Missing: undo of these batches; Return of a deck copy with no origin (goes to the deck's home); `fill` with a wrong-card copy or one copy chosen for two slots (should throw `InvalidOperation`); Dismantle of an empty deck returning null. [M1a Task 6]
+
 ## Spec and code alignment
 
 - **Accept header.** Spec §7.6 says `Accept: application/json`, but the client sends `application/json;q=0.9,*/*;q=0.8`. Pick one and align the spec or the code. [Task 5 review]
@@ -66,6 +70,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **`acquiredAt` vs `acquiredOn`.** Spec §6.2 names the field `acquiredAt?`; the code uses `acquiredOn` (a date, not an instant). Update the spec wording. [M1a Task 1]
 
 - **Stale-undo rule differs slightly from the spec.** Undo is refused when the inverse's expected state no longer matches, not when "a later batch depends on it": a copy changed and then changed back can still be undone. Write this down in spec §6.6. [M1a Task 4]
+
+- **Dismantle destination.** §6.5 says "a folder the user picks"; the code also accepts Unsorted. Update the spec. [M1a Task 6]
 
 ## Build hygiene
 

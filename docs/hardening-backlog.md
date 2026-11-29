@@ -38,6 +38,9 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **Dismantle can send copies into another deck.** A copy whose origin is another deck (moved deck to deck) goes back into that deck on Dismantle, possibly adding a slot there. That follows the spec literally; decide whether Dismantle should skip deck origins. The label's deck name is also read outside the commit. [M1a Task 6]
 
+- **Deleting a folder leaves dangling origins elsewhere.** Copies outside the folder whose origin is the deleted folder keep that origin, so Return sends them to Unsorted rather than the folder's parent. Decide whether delete should repoint those origins. [M1a Task 7]
+- **`CheckDeck` undercounts without a catalog.** Entries the catalog doesn't know are skipped, so with no catalog installed the deck size is low. Show this in the M1b deck check UI. [M1a Task 7]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
@@ -60,6 +63,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Store rollback test.** `aFailingBatchLeavesNothingBehind` fails on a duplicate `CopyAdded`, before the log insert. Add a case where state writes succeed and the log write fails (reused batch id) and assert state is unchanged. [M1a Task 9]
 
 - **Move/return/fill/dismantle tests.** Missing: undo of these batches; Return of a deck copy with no origin (goes to the deck's home); `fill` with a wrong-card copy or one copy chosen for two slots (should throw `InvalidOperation`); Dismantle of an empty deck returning null. [M1a Task 6]
+
+- **Container and slot tests.** `deletingADeckReturnsItsCards…` doesn't assert the origin stays `binder` (a regression to `recordOrigin = true` would pass). Untested: one-step undo of a folder delete, a deck both inside and homed in the deleted folder, `updateDeck` on a folder, moving a deck into a deck, `remove` restoring the origin. [M1a Task 7]
 
 ## Spec and code alignment
 
@@ -86,6 +91,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Duplicate legalities serializer.** `CatalogRowMapping.kt` and `ScryfallCardMapper.kt` each define a private `LEGALITIES_SERIALIZER`; share one internal value. `CatalogRow` also carries color identity twice (`printing.colorIdentity` and the `colorIdentity` string), and only the string is written. [M1a Task 3]
 
 - **`RemoveCopies` takes an unused `ids` parameter.** [M1a Task 5]
+
+- **`ManageContainers.moveInto` labels every batch "Move folder"**, decks included. [M1a Task 7]
 
 ## Repository settings (owner action)
 

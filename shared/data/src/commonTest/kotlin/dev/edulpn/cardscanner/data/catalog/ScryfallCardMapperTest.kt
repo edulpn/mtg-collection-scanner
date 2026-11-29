@@ -5,6 +5,8 @@ import dev.edulpn.cardscanner.data.scryfall.ScryfallCardDto
 import dev.edulpn.cardscanner.data.scryfall.scryfallJson
 import dev.edulpn.cardscanner.domain.catalog.Currency
 import dev.edulpn.cardscanner.domain.catalog.Finish
+import dev.edulpn.cardscanner.domain.catalog.Legality
+import dev.edulpn.cardscanner.domain.catalog.ManaColor
 import dev.edulpn.cardscanner.domain.catalog.Money
 import dev.edulpn.cardscanner.domain.catalog.Rarity
 import kotlin.test.Test
@@ -83,5 +85,16 @@ class ScryfallCardMapperTest {
         val artCard = row(ScryfallFixtures.SOL_RING.replace("\"layout\":\"normal\"", "\"layout\":\"art_series\""))
         assertTrue(artCard.printing.isArtSeries)
         assertEquals("art_series", artCard.layout)
+    }
+
+    @Test
+    fun mapsLegalitiesAndColorIdentity() {
+        val sol = row(ScryfallFixtures.SOL_RING).printing
+        assertEquals(
+            mapOf("commander" to Legality.LEGAL, "vintage" to Legality.RESTRICTED, "pauper" to Legality.NOT_LEGAL),
+            sol.legalities,
+        )
+        assertEquals(emptySet(), sol.colorIdentity)
+        assertEquals(setOf(ManaColor.BLUE), row(ScryfallFixtures.DELVER).printing.colorIdentity)
     }
 }

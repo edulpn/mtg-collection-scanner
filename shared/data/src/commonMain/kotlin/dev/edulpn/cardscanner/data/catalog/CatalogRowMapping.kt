@@ -6,6 +6,8 @@ import dev.edulpn.cardscanner.domain.catalog.Currency
 import dev.edulpn.cardscanner.domain.catalog.Finish
 import dev.edulpn.cardscanner.domain.catalog.IllustrationId
 import dev.edulpn.cardscanner.domain.catalog.Language
+import dev.edulpn.cardscanner.domain.catalog.Legality
+import dev.edulpn.cardscanner.domain.catalog.ManaColor
 import dev.edulpn.cardscanner.domain.catalog.Money
 import dev.edulpn.cardscanner.domain.catalog.OracleId
 import dev.edulpn.cardscanner.domain.catalog.Prices
@@ -13,6 +15,9 @@ import dev.edulpn.cardscanner.domain.catalog.Printing
 import dev.edulpn.cardscanner.domain.catalog.PrintingId
 import dev.edulpn.cardscanner.domain.catalog.Rarity
 import dev.edulpn.cardscanner.domain.catalog.SetCode
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 import dev.edulpn.cardscanner.data.catalog.db.Printing as PrintingRow
 
 /** Scryfall's `layout` for Art Series cards. */
@@ -78,4 +83,15 @@ internal fun PrintingRow.toDomain(): Printing = Printing(
         eur = eur_cents?.let { Money(it, Currency.EUR) },
         eurFoil = eur_foil_cents?.let { Money(it, Currency.EUR) },
     ),
+    legalities = parseLegalities(legalities),
+    colorIdentity = ManaColor.parse(color_identity),
 )
+
+private val LEGALITIES_SERIALIZER = MapSerializer(String.serializer(), String.serializer())
+private val LEGALITIES_JSON = Json { ignoreUnknownKeys = true }
+
+/** Reads the stored `legalities` JSON; values Scryfall adds later are skipped, and unreadable JSON means "unknown". */
+private fun parseLegalities(json: String): Map<String, Legality> =
+    runCatching { LEGALITIES_JSON.decodeFromString(LEGALITIES_SERIALIZER, json) }.getOrDefault(emptyMap())
+        .mapNotNull { (format, value) -> Legality.fromScryfall(value)?.let { format to it } }
+        .toMap()

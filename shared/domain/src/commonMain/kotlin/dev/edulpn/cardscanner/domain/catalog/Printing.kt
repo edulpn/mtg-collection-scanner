@@ -42,6 +42,9 @@ data class Printing(
     /** Scryfall `normal` full-card image. */
     val imageUrl: String?,
     val prices: Prices,
+    /** Scryfall's per-format legality, keyed by format name such as `commander` or `pauper` (spec §6.3). */
+    val legalities: Map<String, Legality> = emptyMap(),
+    val colorIdentity: Set<ManaColor> = emptySet(),
 ) {
     init {
         require(name.isNotBlank()) { "Printing ${id.value} has no name" }

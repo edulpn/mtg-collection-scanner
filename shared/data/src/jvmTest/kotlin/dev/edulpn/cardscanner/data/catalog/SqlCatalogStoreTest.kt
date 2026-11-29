@@ -6,6 +6,8 @@ import dev.edulpn.cardscanner.data.catalog.db.CatalogDatabase
 import dev.edulpn.cardscanner.data.scryfall.SetDto
 import dev.edulpn.cardscanner.domain.catalog.CardName
 import dev.edulpn.cardscanner.domain.catalog.CatalogMeta
+import dev.edulpn.cardscanner.domain.catalog.Legality
+import dev.edulpn.cardscanner.domain.catalog.ManaColor
 import dev.edulpn.cardscanner.testing.aPrinting
 import dev.edulpn.cardscanner.testing.oracleIdOf
 import kotlinx.coroutines.Dispatchers
@@ -108,5 +110,19 @@ class SqlCatalogStoreTest {
         assertNull(store.meta())
         assertEquals(emptyList(), store.allNames())
         assertFalse(FileSystem.SYSTEM.exists(files.current))
+    }
+
+    @Test
+    fun legalitiesAndColorIdentitySurviveTheRoundTrip() = runTest {
+        val printing = aPrinting(n = 7, legalities = mapOf("modern" to Legality.LEGAL, "legacy" to Legality.BANNED), colorIdentity = setOf(ManaColor.BLUE, ManaColor.RED))
+        val row = CatalogRow(
+            printing = printing, layout = "normal", frame = "2015", manaCost = "{U}{R}", manaValue = 2.0, colorIdentity = "UR",
+            legalitiesJson = """{"modern":"legal","legacy":"banned","future":"not_a_value"}""", imageLarge = null, imageArtCrop = null,
+            faces = emptyList(), names = setOf(printing.name),
+        )
+        buildCandidate(listOf(row), meta)
+        holder.swapIn(files.next)
+
+        assertEquals(printing, store.printing(printing.id))
     }
 }

@@ -31,4 +31,6 @@ dependencies {
     implementation(libs.koin.android)
     testImplementation(libs.junit)
     testImplementation(libs.koin.test)
+    testImplementation(libs.ktor.client.core)
+    testImplementation(libs.kotlinx.serialization.json)
 }

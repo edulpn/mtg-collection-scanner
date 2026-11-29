@@ -35,7 +35,6 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
   [Task 1]
 - **Gradle 11 deprecation.** A plugin calls `Configuration.setVisible`, which Gradle 11 removes. Track the AGP, Kotlin and SQLDelight updates that fix it. [Task 1]
-- **`freshness.yml` hasn't run yet.** `ci.yml` passed on PR #1, but the freshness workflow only runs from `main` (cron or manual dispatch), so its split build/deploy jobs are untested until after the merge. Run it once by hand with `gh workflow run freshness.yml` and check the manifest at https://edulpn.github.io/mtg-collection-scanner/manifest.json. [Tasks 1, 9; CI review]
 
 ## Repository settings (owner action)
 

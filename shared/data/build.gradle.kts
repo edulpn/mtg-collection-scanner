@@ -54,6 +54,11 @@ sqldelight {
     databases {
         create("CatalogDatabase") {
             packageName.set("dev.edulpn.cardscanner.data.catalog.db")
+            srcDirs.setFrom("src/commonMain/sqldelight")
+        }
+        create("CollectionDatabase") {
+            packageName.set("dev.edulpn.cardscanner.data.collection.db")
+            srcDirs.setFrom("src/commonMain/collectionSqldelight")
         }
     }
 }

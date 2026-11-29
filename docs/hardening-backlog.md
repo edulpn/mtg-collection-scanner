@@ -26,6 +26,9 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **`checkInvariants` doesn't check map keys against ids.** A state loaded from the store whose container, copy or slot map key differs from the entity's id goes unnoticed. [M1a Task 2]
 
+- **Ledger state can fall behind the store.** If `store.commit` throws after the data was saved (say, cancellation right after the SQL commit), `CollectionLedger` keeps the old in-memory state. Reset `_state` to null on a failed commit so the next call reloads from the store. [M1a Task 4]
+- **Redo through History is awkward.** Once an undo is itself undone, the original batch still counts as undone, so only the redo batch can be undone again; labels stack ("Undo: Undo: Add"). Decide the History UX in M1b. [M1a Task 4]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
@@ -41,6 +44,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **Deck rules and legality parsing tests.** Nothing covers Brawl, a `CommanderCount` warning (zero or three commanders), the color check being skipped without a commander, `parseLegalities` falling back on unreadable JSON, or `ManaColor.parse` with an unknown letter. [M1a Task 3]
 
+- **Ledger tests.** No test checks that concurrent commits are serialized (launch several at once, check history and state). `aFailedWriteChangesNothing` doesn't assert `store.commits == 0` or an empty history. [M1a Task 4]
+
 ## Spec and code alignment
 
 - **Accept header.** Spec §7.6 says `Accept: application/json`, but the client sends `application/json;q=0.9,*/*;q=0.8`. Pick one and align the spec or the code. [Task 5 review]
@@ -48,6 +53,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Coil image requests skip our headers.** Card images load through Coil's default `coil-network-ktor3` client, without `User-Agent: CardScanner/<version>` or our `Accept` header. Spec §10.1 says "every request". Configure a singleton `ImageLoader` that reuses our HttpClient or headers. [Task 12 review]
 
 - **`acquiredAt` vs `acquiredOn`.** Spec §6.2 names the field `acquiredAt?`; the code uses `acquiredOn` (a date, not an instant). Update the spec wording. [M1a Task 1]
+
+- **Stale-undo rule differs slightly from the spec.** Undo is refused when the inverse's expected state no longer matches, not when "a later batch depends on it": a copy changed and then changed back can still be undone. Write this down in spec §6.6. [M1a Task 4]
 
 ## Build hygiene
 

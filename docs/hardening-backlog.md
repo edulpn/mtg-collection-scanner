@@ -7,6 +7,12 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Stale search cache after a schema-mismatch reset.** `CatalogDatabaseHolder` deletes the current catalog when its `schema_version` is missing or wrong, but doesn't bump `version`. `DefaultCardSearchRepository` keys its matcher cache on `version`, so it can keep serving names from the deleted catalog until the next swap. Fix: bump `version` on that reset too, and add a test. [Task 7 review]
 - **Candidate sidecar cleanup assumes a clean close.** `swapIn` deletes the candidate's `-wal`/`-shm`/`-journal` files before the atomic move. That's safe only if the builder closed the driver cleanly, which checkpoints the WAL. Consider an explicit `PRAGMA wal_checkpoint(TRUNCATE)` or `journal_mode=DELETE` on the candidate, plus a test. [Task 7 review]
 
+- **Search query cleared when a sync finishes.** On the emulator, typing a query during **Sync now** worked. When the new catalog swapped in, the search screen came back empty ("Type at least two letters…"). The catalog gate probably recreates its content when the status changes. Keep the query, for example by hoisting `CardSearchViewModel` above the gate or keying the content so it isn't rebuilt. [M0 emulator check]
+
+## Search quality
+
+- **Art Series and other non-game cards show up in search.** "insectile aberation" lists *Insectile Aberration // Insectile Aberration* (Midnight Hunt **Art Series**) above *Delver of Secrets*. "sol rinq" and "lightning bolt" also return Art Series entries. *Ensoul Ring* from "Unknown Event" (a playtest card) appears too. Spec §7.2 keeps every non-digital row, so this is a product decision: exclude `layout = art_series` (and maybe playtest sets) from search and recognition, or rank them below real cards. [M0 emulator check]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]

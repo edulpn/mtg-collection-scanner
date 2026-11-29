@@ -1,0 +1,45 @@
+# Hardening backlog
+
+Review findings (and implementer notes) that were deliberately left unfixed when their task merged. Each entry is written up before the task is marked complete, so the hardening pass has the full list. Source in brackets.
+
+## Correctness edge cases
+
+- **Stale search cache after a schema-mismatch reset.** `CatalogDatabaseHolder` deletes the current catalog when its `schema_version` is missing or wrong, but doesn't bump `version`. `DefaultCardSearchRepository` keys its matcher cache on `version`, so it can keep serving names from the deleted catalog until the next swap. Fix: bump `version` on that reset too, and add a test. [Task 7 review]
+- **Candidate sidecar cleanup assumes a clean close.** `swapIn` deletes the candidate's `-wal`/`-shm`/`-journal` files before the atomic move. That's safe only if the builder closed the driver cleanly, which checkpoints the WAL. Consider an explicit `PRAGMA wal_checkpoint(TRUNCATE)` or `journal_mode=DELETE` on the candidate, plus a test. [Task 7 review]
+
+- **Search query cleared when a sync finishes.** On the emulator, typing a query during **Sync now** worked. When the new catalog swapped in, the search screen came back empty ("Type at least two letters…"). The catalog gate probably recreates its content when the status changes. Keep the query, for example by hoisting `CardSearchViewModel` above the gate or keying the content so it isn't rebuilt. [M0 emulator check]
+
+- **Art Series over-fetch is a heuristic.** Search fetches `limit * 2` matches and sorts Art Series last. If more than `limit` Art Series matches outscore every real card, real cards can still drop out of the results. Fix properly by letting the matcher skip or penalise Art Series oracle IDs, so the limit counts real cards only. [PR #1 review]
+
+## Test coverage gaps
+
+- **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
+- **`AndroidNetworkStatus`** is only compiled, never tested. A Robolectric or instrumented test would cover unmetered detection. [Task 8]
+- **`CatalogValidation.PRODUCTION`** (at least 80 000 printings; Island, Sol Ring and Lightning Bolt present) has never run against the real bulk file. Consider an opt-in integration test or a pipeline check that builds a catalog from the real file. [Task 8]
+- **`ScryfallClient.download`** is tested only through MockEngine, not a real engine (OkHttp/Darwin) or real chunked or slow responses. [Task 5]
+
+- **Koin `verify()` skips interface-bound definitions.** It checks only the constructor of each definition's declared type and ignores qualifiers. That leaves seven lambda definitions unchecked: `CatalogStore`, `CatalogInstaller`, `FreshnessSource`, `CardSearchRepository`, `HttpClientEngine`, `CatalogDriverFactory` and `NetworkStatus`. As a result the `Context` and `StateFlow` entries in `extraTypes` do nothing. Add a `shared/app` jvmTest that starts Koin with `appModules()` plus a JVM fake platform module and resolves each interface and both ViewModels. [Task 12 review]
+
+## Spec and code alignment
+
+- **Accept header.** Spec §7.6 says `Accept: application/json`, but the client sends `application/json;q=0.9,*/*;q=0.8`. Pick one and align the spec or the code. [Task 5 review]
+
+- **Coil image requests skip our headers.** Card images load through Coil's default `coil-network-ktor3` client, without `User-Agent: CardScanner/<version>` or our `Accept` header. Spec §10.1 says "every request". Configure a singleton `ImageLoader` that reuses our HttpClient or headers. [Task 12 review]
+
+## Build hygiene
+
+- **Coroutine test opt-ins.** `RateLimiterTest` and `ScryfallClientTest` use `testScheduler.timeSource` and `currentTime` without `@OptIn(ExperimentalCoroutinesApi::class)`, which produces compiler warnings. [Task 5]
+- **Android lint warnings** in `androidApp`:
+  - `DataExtractionRules`: `allowBackup` on targetSdk 31+ needs `dataExtractionRules`. Decide what gets backed up; the collection DB will matter in M1.
+  - `MissingApplicationIcon`.
+
+  [Task 1]
+- **Gradle 11 deprecation.** A plugin calls `Configuration.setVisible`, which Gradle 11 removes. Track the AGP, Kotlin and SQLDelight updates that fix it. [Task 1]
+- **`freshness.yml` hasn't run yet.** `ci.yml` passed on PR #1, but the freshness workflow only runs from `main` (cron or manual dispatch), so its split build/deploy jobs are untested until after the merge. Run it once by hand with `gh workflow run freshness.yml` and check the manifest at https://edulpn.github.io/mtg-collection-scanner/manifest.json. [Tasks 1, 9; CI review]
+
+## Repository settings (owner action)
+
+From the CI security review. These are GitHub settings, so the owner changes them by hand:
+- A ruleset on `main` that requires the `android` and `pipeline` checks, requires PRs and blocks force pushes and deletion.
+- "Require actions to be pinned to a full-length commit SHA", enabled only after the SHA pins reach `main`.
+- Optionally, "Require approval for all external contributors" for fork-PR workflows.

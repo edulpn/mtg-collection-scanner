@@ -1,0 +1,22 @@
+package dev.edulpn.cardscanner
+
+import android.app.Application
+import dev.edulpn.cardscanner.app.AppConfig
+import dev.edulpn.cardscanner.app.androidPlatformModule
+import dev.edulpn.cardscanner.app.appModules
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.context.startKoin
+
+class CardScannerApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        startKoin {
+            androidContext(this@CardScannerApplication)
+            modules(appModules(AppConfig(appVersion = BuildConfig.VERSION_NAME, manifestUrl = MANIFEST_URL)) + androidPlatformModule)
+        }
+    }
+
+    private companion object {
+        const val MANIFEST_URL = "https://edulpn.github.io/mtg-collection-scanner/manifest.json"
+    }
+}

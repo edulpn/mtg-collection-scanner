@@ -1,0 +1,48 @@
+@file:OptIn(ExperimentalTime::class)
+
+package dev.edulpn.cardscanner.data.catalog
+
+import dev.edulpn.cardscanner.data.catalog.db.CatalogQueries
+import dev.edulpn.cardscanner.domain.catalog.CardName
+import dev.edulpn.cardscanner.domain.catalog.CatalogMeta
+import dev.edulpn.cardscanner.domain.catalog.CatalogStore
+import dev.edulpn.cardscanner.domain.catalog.OracleId
+import dev.edulpn.cardscanner.domain.catalog.Printing
+import dev.edulpn.cardscanner.domain.catalog.PrintingId
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+
+class SqlCatalogStore(
+    private val holder: CatalogDatabaseHolder,
+    private val io: CoroutineDispatcher,
+) : CatalogStore {
+
+    override suspend fun meta(): CatalogMeta? = withContext(io) {
+        holder.read { readMeta(it.catalogQueries) }
+    }
+
+    override suspend fun printing(id: PrintingId): Printing? = withContext(io) {
+        holder.read { it.catalogQueries.printingById(id.value).executeAsOneOrNull()?.toDomain() }
+    }
+
+    override suspend fun printingsOf(oracleId: OracleId): List<Printing> = withContext(io) {
+        holder.read { db -> db.catalogQueries.printingsByOracle(oracleId.value).executeAsList().map { it.toDomain() } }.orEmpty()
+    }
+
+    override suspend fun allNames(): List<CardName> = withContext(io) {
+        holder.read { db ->
+            db.catalogQueries.allNames { oracleId, name -> CardName(OracleId(oracleId), name) }.executeAsList()
+        }.orEmpty()
+    }
+
+    private fun readMeta(queries: CatalogQueries): CatalogMeta? {
+        val bulk = queries.metaValue(MetaKeys.BULK_UPDATED_AT).executeAsOneOrNull() ?: return null
+        return CatalogMeta(
+            bulkUpdatedAt = Instant.parse(bulk),
+            gameplayHash = queries.metaValue(MetaKeys.GAMEPLAY_HASH).executeAsOneOrNull(),
+            printingCount = queries.metaValue(MetaKeys.PRINTING_COUNT).executeAsOneOrNull()?.toLongOrNull() ?: 0,
+        )
+    }
+}

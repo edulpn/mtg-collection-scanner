@@ -1,0 +1,85 @@
+package dev.edulpn.cardscanner.app
+
+import dev.edulpn.cardscanner.data.catalog.CatalogBuilder
+import dev.edulpn.cardscanner.data.catalog.CatalogDatabaseHolder
+import dev.edulpn.cardscanner.data.catalog.CatalogFiles
+import dev.edulpn.cardscanner.data.catalog.CatalogValidation
+import dev.edulpn.cardscanner.data.catalog.DefaultCardSearchRepository
+import dev.edulpn.cardscanner.data.catalog.ScryfallCardMapper
+import dev.edulpn.cardscanner.data.catalog.ScryfallCatalogInstaller
+import dev.edulpn.cardscanner.data.catalog.SqlCatalogStore
+import dev.edulpn.cardscanner.data.freshness.HttpFreshnessSource
+import dev.edulpn.cardscanner.data.scryfall.RateLimiter
+import dev.edulpn.cardscanner.data.scryfall.ScryfallClient
+import dev.edulpn.cardscanner.data.scryfall.scryfallHttpClient
+import dev.edulpn.cardscanner.data.scryfall.scryfallJson
+import dev.edulpn.cardscanner.domain.catalog.CardSearchRepository
+import dev.edulpn.cardscanner.domain.catalog.CatalogFreshnessPolicy
+import dev.edulpn.cardscanner.domain.catalog.CatalogInstaller
+import dev.edulpn.cardscanner.domain.catalog.CatalogStore
+import dev.edulpn.cardscanner.domain.catalog.FreshnessSource
+import dev.edulpn.cardscanner.domain.catalog.RefreshCatalog
+import dev.edulpn.cardscanner.features.catalog.CatalogViewModel
+import dev.edulpn.cardscanner.features.search.CardSearchViewModel
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import org.koin.core.module.Module
+import org.koin.core.module.dsl.factoryOf
+import org.koin.core.module.dsl.singleOf
+import org.koin.core.module.dsl.viewModel
+import org.koin.core.module.dsl.viewModelOf
+import org.koin.core.qualifier.named
+import org.koin.dsl.module
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.milliseconds
+
+data class AppConfig(val appVersion: String, val manifestUrl: String)
+
+object Qualifiers {
+    val Io = named("io")
+    val Compute = named("compute")
+    val CatalogDirectory = named("catalogDirectory")
+}
+
+/**
+ * The composition root. Platform modules add: `HttpClientEngine`, `okio.FileSystem`, `okio.Path` named
+ * [Qualifiers.CatalogDirectory], `CatalogDriverFactory` and `NetworkStatus`.
+ */
+fun appModules(config: AppConfig): List<Module> = listOf(domainModule, dataModule(config), featuresModule)
+
+private val domainModule = module {
+    single { CatalogFreshnessPolicy(priceRefreshInterval = 7.days, fallbackRefreshInterval = 7.days) }
+    factoryOf(::RefreshCatalog)
+}
+
+private fun dataModule(config: AppConfig) = module {
+    single<CoroutineDispatcher>(Qualifiers.Io) { Dispatchers.IO }
+    single<CoroutineDispatcher>(Qualifiers.Compute) { Dispatchers.Default }
+    single { scryfallJson() }
+    single { RateLimiter() } // not singleOf: Koin's constructor DSL ignores the default TimeSource argument
+    single { scryfallHttpClient(engine = get(), appVersion = config.appVersion, json = get()) }
+    singleOf(::ScryfallClient)
+    single { CatalogFiles(fileSystem = get(), directory = get(Qualifiers.CatalogDirectory)) }
+    singleOf(::CatalogDatabaseHolder)
+    single<CatalogStore> { SqlCatalogStore(holder = get(), io = get(Qualifiers.Io)) }
+    singleOf(::ScryfallCardMapper)
+    single { CatalogValidation.PRODUCTION }
+    singleOf(::CatalogBuilder)
+    single<CatalogInstaller> {
+        ScryfallCatalogInstaller(client = get(), builder = get(), files = get(), holder = get(), io = get(Qualifiers.Io))
+    }
+    single<FreshnessSource> { HttpFreshnessSource(http = get(), scryfall = get(), manifestUrl = config.manifestUrl) }
+    single<CardSearchRepository> {
+        DefaultCardSearchRepository(
+            catalog = get(),
+            catalogVersion = get<CatalogDatabaseHolder>().version,
+            compute = get(Qualifiers.Compute),
+        )
+    }
+}
+
+private val featuresModule = module {
+    viewModelOf(::CatalogViewModel)
+    viewModel { CardSearchViewModel(search = get(), debounce = 250.milliseconds) }
+}

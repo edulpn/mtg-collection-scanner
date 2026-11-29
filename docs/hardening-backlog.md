@@ -11,7 +11,7 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 ## Search quality
 
-- **Art Series and other non-game cards show up in search.** "insectile aberation" lists *Insectile Aberration // Insectile Aberration* (Midnight Hunt **Art Series**) above *Delver of Secrets*. "sol rinq" and "lightning bolt" also return Art Series entries. *Ensoul Ring* from "Unknown Event" (a playtest card) appears too. Spec §7.2 keeps every non-digital row, so this is a product decision: exclude `layout = art_series` (and maybe playtest sets) from search and recognition, or rank them below real cards. [M0 emulator check]
+- **Art Series cards rank above real cards in search.** "insectile aberation" lists *Insectile Aberration // Insectile Aberration* (Midnight Hunt **Art Series**) above *Delver of Secrets*. "sol rinq" and "lightning bolt" also return Art Series entries, and *Ensoul Ring* from "Unknown Event" (a playtest card) appears too. **Owner decision (2026-11-29):** keep Art Series in the catalog, because they're collectible and trackable, but rank them below real cards. Deck building later accepts only real cards. Next step: rank `layout = art_series` lower in `DefaultCardSearchRepository` and add a test. [M0 emulator check]
 
 ## Test coverage gaps
 

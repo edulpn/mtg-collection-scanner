@@ -29,6 +29,9 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Ledger state can fall behind the store.** If `store.commit` throws after the data was saved (say, cancellation right after the SQL commit), `CollectionLedger` keeps the old in-memory state. Reset `_state` to null on a failed commit so the next call reloads from the store. [M1a Task 4]
 - **Redo through History is awkward.** Once an undo is itself undone, the original batch still counts as undone, so only the redo batch can be undone again; labels stack ("Undo: Undo: Add"). Decide the History UX in M1b. [M1a Task 4]
 
+- **`bestMissingSlot` tie with no preference.** A slot with no preferred printing ties with a slot preferring a different printing, so slot id decides. The slot with no preference should probably win. [M1a Task 5]
+- **`AddCopies.Request(count < 1)`** throws `IllegalArgumentException`, not a `CollectionError`. [M1a Task 5]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
@@ -45,6 +48,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Deck rules and legality parsing tests.** Nothing covers Brawl, a `CommanderCount` warning (zero or three commanders), the color check being skipped without a commander, `parseLegalities` falling back on unreadable JSON, or `ManaColor.parse` with an unknown letter. [M1a Task 3]
 
 - **Ledger tests.** No test checks that concurrent commits are serialized (launch several at once, check history and state). `aFailedWriteChangesNothing` doesn't assert `store.commits == 0` or an empty history. [M1a Task 4]
+
+- **Slot fill tests.** `AddEditRemoveTest` doesn't cover the zone-order or slot-id tie-breaks, or `fillSlot` with an explicit `slotId` and its rejection paths. Check after Task 8 whether the property tests cover `moveCopy` and `returnTarget` directly. [M1a Task 5]
 
 ## Spec and code alignment
 
@@ -67,6 +72,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Gradle 11 deprecation.** A plugin calls `Configuration.setVisible`, which Gradle 11 removes. Track the AGP, Kotlin and SQLDelight updates that fix it. [Task 1]
 
 - **Duplicate legalities serializer.** `CatalogRowMapping.kt` and `ScryfallCardMapper.kt` each define a private `LEGALITIES_SERIALIZER`; share one internal value. `CatalogRow` also carries color identity twice (`printing.colorIdentity` and the `colorIdentity` string), and only the string is written. [M1a Task 3]
+
+- **`RemoveCopies` takes an unused `ids` parameter.** [M1a Task 5]
 
 ## Repository settings (owner action)
 

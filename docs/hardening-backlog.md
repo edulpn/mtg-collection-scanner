@@ -11,6 +11,12 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **Art Series over-fetch is a heuristic.** Search fetches `limit * 2` matches and sorts Art Series last. If more than `limit` Art Series matches outscore every real card, real cards can still drop out of the results. Fix properly by letting the matcher skip or penalise Art Series oracle IDs, so the limit counts real cards only. [PR #1 review]
 
+- **Deleted-printing reports are one-shot, and migration batches can be undone.** `ApplyScryfallMigrations` reports copies on printings Scryfall deleted only once, then moves its checkpoint on. A user can also undo the "Scryfall card updates" batch, and nothing re-applies it. In M1b:
+  - Find "needs attention" copies by "printing missing from the catalog", not from the report.
+  - Hide or block undo of migration batches.
+
+  [PR #2 review]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
@@ -35,7 +41,6 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
   [Task 1]
 - **Gradle 11 deprecation.** A plugin calls `Configuration.setVisible`, which Gradle 11 removes. Track the AGP, Kotlin and SQLDelight updates that fix it. [Task 1]
-- **`freshness.yml` hasn't run yet.** `ci.yml` passed on PR #1, but the freshness workflow only runs from `main` (cron or manual dispatch), so its split build/deploy jobs are untested until after the merge. Run it once by hand with `gh workflow run freshness.yml` and check the manifest at https://edulpn.github.io/mtg-collection-scanner/manifest.json. [Tasks 1, 9; CI review]
 
 ## Repository settings (owner action)
 

@@ -8,6 +8,8 @@ import dev.edulpn.cardscanner.domain.catalog.Currency
 import dev.edulpn.cardscanner.domain.catalog.Finish
 import dev.edulpn.cardscanner.domain.catalog.IllustrationId
 import dev.edulpn.cardscanner.domain.catalog.Language
+import dev.edulpn.cardscanner.domain.catalog.Legality
+import dev.edulpn.cardscanner.domain.catalog.ManaColor
 import dev.edulpn.cardscanner.domain.catalog.Money
 import dev.edulpn.cardscanner.domain.catalog.OracleId
 import dev.edulpn.cardscanner.domain.catalog.Prices
@@ -33,6 +35,8 @@ fun aPrinting(
     isPromo: Boolean = false,
     finishes: Set<Finish> = setOf(Finish.NONFOIL),
     isArtSeries: Boolean = false,
+    legalities: Map<String, Legality> = emptyMap(),
+    colorIdentity: Set<ManaColor> = emptySet(),
 ): Printing = Printing(
     id = PrintingId(testUuid(n)),
     oracleId = oracleIdOf(oracle),
@@ -52,6 +56,8 @@ fun aPrinting(
     thumbnailUrl = "https://cards.scryfall.io/small/front/test/$n.jpg",
     imageUrl = "https://cards.scryfall.io/normal/front/test/$n.jpg",
     prices = Prices(usd = Money(100, Currency.USD)),
+    legalities = legalities,
+    colorIdentity = colorIdentity,
 )
 
 fun aCatalogMeta(

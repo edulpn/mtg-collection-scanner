@@ -14,9 +14,13 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **`CatalogValidation.PRODUCTION`** (at least 80 000 printings; Island, Sol Ring and Lightning Bolt present) has never run against the real bulk file. Consider an opt-in integration test or a pipeline check that builds a catalog from the real file. [Task 8]
 - **`ScryfallClient.download`** is tested only through MockEngine, not a real engine (OkHttp/Darwin) or real chunked or slow responses. [Task 5]
 
+- **Koin `verify()` skips interface-bound definitions.** It checks only the constructor of each definition's declared type and ignores qualifiers. That leaves seven lambda definitions unchecked: `CatalogStore`, `CatalogInstaller`, `FreshnessSource`, `CardSearchRepository`, `HttpClientEngine`, `CatalogDriverFactory` and `NetworkStatus`. As a result the `Context` and `StateFlow` entries in `extraTypes` do nothing. Add a `shared/app` jvmTest that starts Koin with `appModules()` plus a JVM fake platform module and resolves each interface and both ViewModels. [Task 12 review]
+
 ## Spec and code alignment
 
 - **Accept header.** Spec §7.6 says `Accept: application/json`, but the client sends `application/json;q=0.9,*/*;q=0.8`. Pick one and align the spec or the code. [Task 5 review]
+
+- **Coil image requests skip our headers.** Card images load through Coil's default `coil-network-ktor3` client, without `User-Agent: CardScanner/<version>` or our `Accept` header. Spec §10.1 says "every request". Configure a singleton `ImageLoader` that reuses our HttpClient or headers. [Task 12 review]
 
 ## Build hygiene
 

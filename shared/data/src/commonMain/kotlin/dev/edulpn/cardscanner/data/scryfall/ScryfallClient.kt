@@ -22,6 +22,9 @@ class ScryfallClient(
 
     suspend fun sets(): List<SetDto> = getJson<ListDto<SetDto>>("/sets", ScryfallLane.GENERAL).data
 
+    /** One page of Scryfall's card migrations, newest first (spec §7.3 step 5). */
+    suspend fun migrations(page: Int = 1): ListDto<MigrationDto> = getJson("/migrations?page=$page", ScryfallLane.GENERAL)
+
     /** Streams a `*.scryfall.io` file to [destination]. File hosts have no rate limit, so this skips the limiter. */
     suspend fun download(
         url: String,

@@ -20,6 +20,7 @@ kotlin {
         commonMain.dependencies {
             api(projects.shared.domain)
             api(libs.kotlinx.coroutines.core)
+            api(libs.kotest.property)
         }
     }
 }

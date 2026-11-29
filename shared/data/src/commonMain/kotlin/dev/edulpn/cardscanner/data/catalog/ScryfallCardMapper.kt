@@ -6,6 +6,8 @@ import dev.edulpn.cardscanner.domain.catalog.Currency
 import dev.edulpn.cardscanner.domain.catalog.Finish
 import dev.edulpn.cardscanner.domain.catalog.IllustrationId
 import dev.edulpn.cardscanner.domain.catalog.Language
+import dev.edulpn.cardscanner.domain.catalog.Legality
+import dev.edulpn.cardscanner.domain.catalog.ManaColor
 import dev.edulpn.cardscanner.domain.catalog.Money
 import dev.edulpn.cardscanner.domain.catalog.OracleId
 import dev.edulpn.cardscanner.domain.catalog.Prices
@@ -62,6 +64,8 @@ class ScryfallCardMapper(private val json: Json) {
                     eur = Money.parseOrNull(card.prices.eur, Currency.EUR),
                     eurFoil = Money.parseOrNull(card.prices.eurFoil, Currency.EUR),
                 ),
+                legalities = card.legalities.mapNotNull { (format, value) -> Legality.fromScryfall(value)?.let { format to it } }.toMap(),
+                colorIdentity = ManaColor.parse(card.colorIdentity.joinToString("")),
             )
         } catch (_: IllegalArgumentException) {
             return Result.Skipped(SkipReason.INVALID)

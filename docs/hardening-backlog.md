@@ -17,6 +17,33 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
   [PR #2 review]
 
+- **`Copy.acquiredOn` accepts impossible dates.** `ISO_DATE` checks only the `YYYY-MM-DD` pattern, so `2026-13-45` passes. Check month and day ranges or parse the date. [M1a Task 1]
+
+- **Deck rules gaps** (`DeckRules`): [M1a Task 3]
+  - Brawl is Scryfall's 100-card `brawl`; Arena's 60-card Standard Brawl isn't modelled.
+  - Partner pairs aren't validated beyond "1–2 commanders".
+  - Cards that allow any number of copies ("A deck can have any number of cards named…") get the normal copy limit.
+
+- **`checkInvariants` doesn't check map keys against ids.** A state loaded from the store whose container, copy or slot map key differs from the entity's id goes unnoticed. [M1a Task 2]
+
+- **Redo through History is awkward.** Once an undo is itself undone, the original batch still counts as undone, so only the redo batch can be undone again; labels stack ("Undo: Undo: Add"). Decide the History UX in M1b. [M1a Task 4]
+
+- **`bestMissingSlot` tie with no preference.** A slot with no preferred printing ties with a slot preferring a different printing, so slot id decides. The slot with no preference should probably win. [M1a Task 5]
+- **`AddCopies.Request(count < 1)`** throws `IllegalArgumentException`, not a `CollectionError`. [M1a Task 5]
+
+- **`collection.db` has no foreign keys.** `card_copy.container_id`, `deck_slot.deck_id`/`copy_id` and `batch_event.batch_id` are unchecked, so integrity rests on `CollectionState` alone. Add FKs or record the choice. [M1a Task 9]
+- **`markUndone` is unguarded.** It silently updates 0 rows for an unknown `undoesBatchId` and overwrites an existing `undone_by_id`; only the ledger prevents both. [M1a Task 9]
+- **Unknown event types fail to decode.** `ignoreUnknownKeys` doesn't cover an unknown event `type`, so a log written by a newer app version throws on read (matters for restoring newer backups, §9). [M1a Task 9]
+
+- **Deck origins on Dismantle and deck delete.** Deleting deck D moves a copy whose origin is deck E into E with `recordOrigin = false`, so it sits in E with origin E: Return does nothing and Dismantling E sends it to Unsorted. Settle together with the next item: skip deck origins, or record D as the origin. [M1a PR review]
+- **Dismantle can send copies into another deck.** A copy whose origin is another deck (moved deck to deck) goes back into that deck on Dismantle, possibly adding a slot there. That follows the spec literally; decide whether Dismantle should skip deck origins. The label's deck name is also read outside the commit. [M1a Task 6]
+
+- **Deleting a folder leaves dangling origins elsewhere.** Copies outside the folder whose origin is the deleted folder keep that origin, so Return sends them to Unsorted rather than the folder's parent. Decide whether delete should repoint those origins. [M1a Task 7]
+- **`CheckDeck` undercounts without a catalog.** Entries the catalog doesn't know are skipped, so with no catalog installed the deck size is low. Show this in the M1b deck check UI. [M1a Task 7]
+
+- **A merge whose target never reaches the catalog stalls migrations forever.** If the new printing is one the catalog filters out, `waitingForCatalog` stays true, the checkpoint never moves, and every run re-reads up to 200 pages. Add a per-migration retry limit or skip. Fix before M1b schedules migrations. [M1a Task 10]
+- **`printing.finishes.first()` throws on a printing with no finishes** (`ScryfallMigrations.kt`). Scryfall always lists finishes today. [M1a Task 10]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
@@ -26,11 +53,49 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **Koin `verify()` skips interface-bound definitions.** It checks only the constructor of each definition's declared type and ignores qualifiers. That leaves seven lambda definitions unchecked: `CatalogStore`, `CatalogInstaller`, `FreshnessSource`, `CardSearchRepository`, `HttpClientEngine`, `CatalogDriverFactory` and `NetworkStatus`. As a result the `Context` and `StateFlow` entries in `extraTypes` do nothing. Add a `shared/app` jvmTest that starts Koin with `appModules()` plus a JVM fake platform module and resolves each interface and both ViewModels. [Task 12 review]
 
+- **`aCopy(finish = …)` skips `requireFinish`.** The fixture can build copies with a finish their printing lacks, so a test could pass on state the app forbids. [M1a Task 1]
+
+- **No tests for self-referencing containers.** `CollectionState` rejects a folder that is its own parent and a deck that is its own home (checked by hand in review), but `CollectionStateTest` doesn't assert it. Add the cases to `containerTreesStayValid`. [M1a Task 2]
+
+- **Deck rules and legality parsing tests.** Nothing covers Brawl, a `CommanderCount` warning (zero or three commanders), the color check being skipped without a commander, `parseLegalities` falling back on unreadable JSON, or `ManaColor.parse` with an unknown letter. [M1a Task 3]
+
+- **Ledger tests.** No test checks that concurrent commits are serialized (launch several at once, check history and state). `aFailedWriteChangesNothing` doesn't assert `store.commits == 0` or an empty history. [M1a Task 4]
+
+- **Slot fill tests.** `AddEditRemoveTest` doesn't cover the zone-order or slot-id tie-breaks, or `fillSlot` with an explicit `slotId` and its rejection paths. Check after Task 8 whether the property tests cover `moveCopy` and `returnTarget` directly. [M1a Task 5]
+
+- **Store rollback test.** `aFailingBatchLeavesNothingBehind` fails on a duplicate `CopyAdded`, before the log insert. Add a case where state writes succeed and the log write fails (reused batch id) and assert state is unchanged. [M1a Task 9]
+
+- **Move/return/fill/dismantle tests.** Missing: undo of these batches; Return of a deck copy with no origin (goes to the deck's home); `fill` with a wrong-card copy or one copy chosen for two slots (should throw `InvalidOperation`); Dismantle of an empty deck returning null. [M1a Task 6]
+
+- **Container and slot tests.** `deletingADeckReturnsItsCards…` doesn't assert the origin stays `binder` (a regression to `recordOrigin = true` would pass). Untested: one-step undo of a folder delete, a deck both inside and homed in the deleted folder, `updateDeck` on a folder, moving a deck into a deck, `remove` restoring the origin. [M1a Task 7]
+
+- **Migration tests.** Missing: a migrated copy that keeps its finish, a slot with no filler whose preferred printing merges into another card, invariant checks after the first test. [M1a Task 10]
+
+- **Property tests are weaker than they look** (`CollectionHarness`, `CollectionActions`): [M1a Task 8]
+  - `run` treats every `CollectionError` as a rejection. A broken invariant surfaces as `InvalidOperation` from `applyAll`, so a use case that always builds an invalid plan would just look "rejected". Fail on invariant-violation errors, or assert a minimum success rate per action type. (A review probe found every action succeeding sometimes and only expected rejections.)
+  - The generator skips `ManageContainers.rename`/`moveInto`/`updateDeck`, `ManageSlots.setZone`/`setPreferredPrinting` and `ApplyScryfallMigrations`, so "no cycles" is never exercised randomly. Move, Return and Remove act on one copy; Add sends one request.
+  - `quantitiesAlwaysEqualTheNumberOfCopies` checks only the final state and is built on `copiesIn`, so it can hardly fail.
+  - The undo property only undoes the most recent batch.
+  - FillMissing and Dismantle succeed rarely under random actions (tens of batches per few hundred tries).
+
+- **SQL property test never restarts the ledger.** `SqlCollectionPropertiesTest` reloads through a fresh `SqlCollectionStore` on the same database, but never builds a second `CollectionLedger` over it to check the log and undo still work after a restart. [M1a Task 11]
+- **`UuidIdGeneratorTest` doesn't check the version nibble or variant bits.** [M1a Task 11]
+
+- **No recovery when `collection.db` fails its invariants on load.** `CollectionLedger.loaded` throws, so one bad row makes the whole collection unreadable. M1b needs a recovery path (offer restore from backup, export the raw data). [M1a PR review]
+
 ## Spec and code alignment
 
 - **Accept header.** Spec §7.6 says `Accept: application/json`, but the client sends `application/json;q=0.9,*/*;q=0.8`. Pick one and align the spec or the code. [Task 5 review]
 
 - **Coil image requests skip our headers.** Card images load through Coil's default `coil-network-ktor3` client, without `User-Agent: CardScanner/<version>` or our `Accept` header. Spec §10.1 says "every request". Configure a singleton `ImageLoader` that reuses our HttpClient or headers. [Task 12 review]
+
+- **`acquiredAt` vs `acquiredOn`.** Spec §6.2 names the field `acquiredAt?`; the code uses `acquiredOn` (a date, not an instant). Update the spec wording. [M1a Task 1]
+
+- **Stale-undo rule differs slightly from the spec.** Undo is refused when the inverse's expected state no longer matches, not when "a later batch depends on it": a copy changed and then changed back can still be undone. Write this down in spec §6.6. [M1a Task 4]
+
+- **Dismantle destination.** §6.5 says "a folder the user picks"; the code also accepts Unsorted. Update the spec. [M1a Task 6]
+
+- **§7.3 step 5 wording.** It says copies never point at a deleted id; the code keeps them and reports them ("needs attention" in M1b). Align the spec. [M1a Task 10]
 
 ## Build hygiene
 
@@ -41,6 +106,12 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
   [Task 1]
 - **Gradle 11 deprecation.** A plugin calls `Configuration.setVisible`, which Gradle 11 removes. Track the AGP, Kotlin and SQLDelight updates that fix it. [Task 1]
+
+- **Duplicate legalities serializer.** `CatalogRowMapping.kt` and `ScryfallCardMapper.kt` each define a private `LEGALITIES_SERIALIZER`; share one internal value. `CatalogRow` also carries color identity twice (`printing.colorIdentity` and the `colorIdentity` string), and only the string is written. [M1a Task 3]
+
+- **`RemoveCopies` takes an unused `ids` parameter.** [M1a Task 5]
+
+- **`ManageContainers.moveInto` labels every batch "Move folder"**, decks included. [M1a Task 7]
 
 ## Repository settings (owner action)
 

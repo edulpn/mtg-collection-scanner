@@ -19,6 +19,11 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **`Copy.acquiredOn` accepts impossible dates.** `ISO_DATE` checks only the `YYYY-MM-DD` pattern, so `2026-13-45` passes. Check month and day ranges or parse the date. [M1a Task 1]
 
+- **Deck rules gaps** (`DeckRules`): [M1a Task 3]
+  - Brawl is Scryfall's 100-card `brawl`; Arena's 60-card Standard Brawl isn't modelled.
+  - Partner pairs aren't validated beyond "1–2 commanders".
+  - Cards that allow any number of copies ("A deck can have any number of cards named…") get the normal copy limit.
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]

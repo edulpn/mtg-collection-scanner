@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalTime::class)
+
 package dev.edulpn.cardscanner.app
 
 import dev.edulpn.cardscanner.data.catalog.CatalogBuilder
@@ -8,6 +10,12 @@ import dev.edulpn.cardscanner.data.catalog.DefaultCardSearchRepository
 import dev.edulpn.cardscanner.data.catalog.ScryfallCardMapper
 import dev.edulpn.cardscanner.data.catalog.ScryfallCatalogInstaller
 import dev.edulpn.cardscanner.data.catalog.SqlCatalogStore
+import dev.edulpn.cardscanner.data.collection.CollectionDriverFactory
+import dev.edulpn.cardscanner.data.collection.ScryfallMigrationSource
+import dev.edulpn.cardscanner.data.collection.SqlCollectionStore
+import dev.edulpn.cardscanner.data.collection.SqlMigrationCheckpoint
+import dev.edulpn.cardscanner.data.collection.UuidIdGenerator
+import dev.edulpn.cardscanner.data.collection.db.CollectionDatabase
 import dev.edulpn.cardscanner.data.freshness.HttpFreshnessSource
 import dev.edulpn.cardscanner.data.scryfall.RateLimiter
 import dev.edulpn.cardscanner.data.scryfall.ScryfallClient
@@ -19,6 +27,22 @@ import dev.edulpn.cardscanner.domain.catalog.CatalogInstaller
 import dev.edulpn.cardscanner.domain.catalog.CatalogStore
 import dev.edulpn.cardscanner.domain.catalog.FreshnessSource
 import dev.edulpn.cardscanner.domain.catalog.RefreshCatalog
+import dev.edulpn.cardscanner.domain.collection.AddCopies
+import dev.edulpn.cardscanner.domain.collection.ApplyScryfallMigrations
+import dev.edulpn.cardscanner.domain.collection.CardMigrationSource
+import dev.edulpn.cardscanner.domain.collection.CheckDeck
+import dev.edulpn.cardscanner.domain.collection.CollectionLedger
+import dev.edulpn.cardscanner.domain.collection.CollectionStore
+import dev.edulpn.cardscanner.domain.collection.DismantleDeck
+import dev.edulpn.cardscanner.domain.collection.EditCopy
+import dev.edulpn.cardscanner.domain.collection.FillMissingSlots
+import dev.edulpn.cardscanner.domain.collection.IdGenerator
+import dev.edulpn.cardscanner.domain.collection.ManageContainers
+import dev.edulpn.cardscanner.domain.collection.ManageSlots
+import dev.edulpn.cardscanner.domain.collection.MigrationCheckpoint
+import dev.edulpn.cardscanner.domain.collection.MoveCopies
+import dev.edulpn.cardscanner.domain.collection.RemoveCopies
+import dev.edulpn.cardscanner.domain.collection.ReturnToOrigin
 import dev.edulpn.cardscanner.features.catalog.CatalogViewModel
 import dev.edulpn.cardscanner.features.search.CardSearchViewModel
 import kotlinx.coroutines.CoroutineDispatcher
@@ -32,7 +56,9 @@ import org.koin.core.module.dsl.viewModelOf
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.ExperimentalTime
 
 data class AppConfig(val appVersion: String, val manifestUrl: String)
 
@@ -44,13 +70,26 @@ object Qualifiers {
 
 /**
  * The composition root. Platform modules add: `HttpClientEngine`, `okio.FileSystem`, `okio.Path` named
- * [Qualifiers.CatalogDirectory], `CatalogDriverFactory` and `NetworkStatus`.
+ * [Qualifiers.CatalogDirectory], `CatalogDriverFactory`, `CollectionDriverFactory` and `NetworkStatus`.
  */
 fun appModules(config: AppConfig): List<Module> = listOf(domainModule, dataModule(config), featuresModule)
 
 private val domainModule = module {
     single { CatalogFreshnessPolicy(priceRefreshInterval = 7.days, fallbackRefreshInterval = 7.days) }
     factoryOf(::RefreshCatalog)
+    single<Clock> { Clock.System }
+    singleOf(::CollectionLedger)
+    factoryOf(::AddCopies)
+    factoryOf(::EditCopy)
+    factoryOf(::RemoveCopies)
+    factoryOf(::MoveCopies)
+    factoryOf(::ReturnToOrigin)
+    factoryOf(::DismantleDeck)
+    factoryOf(::FillMissingSlots)
+    factoryOf(::ManageContainers)
+    factoryOf(::ManageSlots)
+    factoryOf(::CheckDeck)
+    factoryOf(::ApplyScryfallMigrations)
 }
 
 private fun dataModule(config: AppConfig) = module {
@@ -77,6 +116,11 @@ private fun dataModule(config: AppConfig) = module {
             compute = get(Qualifiers.Compute),
         )
     }
+    single<IdGenerator> { UuidIdGenerator() }
+    single { CollectionDatabase(get<CollectionDriverFactory>().open()) }
+    single<CollectionStore> { SqlCollectionStore(database = get(), io = get(Qualifiers.Io)) }
+    single<CardMigrationSource> { ScryfallMigrationSource(client = get()) }
+    single<MigrationCheckpoint> { SqlMigrationCheckpoint(database = get(), io = get(Qualifiers.Io)) }
 }
 
 private val featuresModule = module {

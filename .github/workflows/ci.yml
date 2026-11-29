@@ -16,3 +16,12 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew check :androidApp:assembleDebug --stacktrace
+  pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r pipeline/requirements-dev.txt
+      - run: pytest pipeline -q

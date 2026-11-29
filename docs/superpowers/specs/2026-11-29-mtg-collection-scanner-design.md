@@ -102,7 +102,7 @@ mtg-collection-scanner/
 └── docs/
 ```
 
-Each folder under `shared/` is its own Gradle module (`:shared:domain`, `:shared:recognition`, `:shared:data`, `:shared:platform`, `:shared:features`, `:shared:app`). `:shared:domain` and `:shared:recognition` declare no framework dependencies, so the "no framework imports" rule is enforced by the build rather than by convention.
+Each folder under `shared/` is its own Gradle module (`:shared:domain`, `:shared:recognition`, `:shared:data`, `:shared:platform`, `:shared:features`, `:shared:app`), plus `:shared:testing`: test fakes and fixtures, used only by other modules' tests. `:shared:platform` is created in M2, when its first interface (`CameraSource`) is needed. Until then, the few Android-specific classes for data (database driver, network status) live in `:shared:data`'s `androidMain`. `:shared:domain` and `:shared:recognition` declare no framework dependencies, so the "no framework imports" rule is enforced by the build rather than by convention.
 
 ## 5. Scan pipeline
 
@@ -263,10 +263,10 @@ Either way a copy is never counted twice, and the tray says which of the two hap
 - **`catalog.db`** is derived and disposable. It is rebuilt from Scryfall and replaced in one atomic swap.
 - **`collection.db`** is the user's data. It is precious, it is what backups contain, and it refers to printings only by `PrintingId`.
 
-A catalog refresh can never damage the collection. Both use SQLDelight 2 with the bundled SQLite driver, so the SQLite version and features are the same on every device. M0 confirms this driver combination works.
+A catalog refresh can never damage the collection. Both use SQLDelight 2 with the platform's SQLite: the `android-driver` on Android and the `native-driver` on iOS. SQLDelight has no driver for a bundled SQLite build. Instead, Android's `minSdk` is **30** (Android 11). That guarantees SQLite 3.28 or newer, which includes `VACUUM INTO` for backups (§9). Nothing in the design needs FTS5, because name matching happens in memory (§7.5).
 
 ### 7.2 What `catalog.db` contains
-- **`printings`**: English printings from Scryfall `default_cards`, excluding digital-only cards. Columns:
+- **`printings`**: every non-digital row of Scryfall `default_cards`. That's English printings, plus printings that only exist in one other language. Columns:
   - IDs: Scryfall ID, `oracle_id`, `illustration_id`.
   - Name, set code, collector number, language, rarity, `finishes`, layout, frame, `promo`, `released_at`, artist.
   - `type_line`, mana cost, mana value, color identity, all format `legalities`.
@@ -297,9 +297,16 @@ The first run requires this download, on Wi-Fi by default, before scanning can s
   - **`recommendation`**: `full` when the gameplay hash changed (new cards or sets, errata), `prices` when only prices changed, `none` otherwise.
   - Art index version, URL, model hash, entry count.
 - When the gameplay hash changes, the job also triggers the art-index job.
-- **On launch with a connection**, the app fetches the manifest. `full` re-downloads the catalog on an unmetered network. `prices` runs `RefreshPrices` (§7.6). A new art index is downloaded if there is one.
+- **On launch with a connection**, the app fetches the manifest and compares it with its own `meta`. It doesn't rely on the manifest's `recommendation`, which only describes the difference from the *previous manifest* and is kept for people reading it. The app's rules (`CatalogFreshnessPolicy`):
+  - No catalog installed: download.
+  - `gameplayHash` differs from the local one: download.
+  - Same hash, but the manifest's `bulkUpdatedAt` is at least **7 days** newer than the local one: download, to refresh prices. Whole-collection prices come from the bulk file (§7.6), so this is the price refresh.
+  - Otherwise the catalog is up to date.
+  - Downloads run only on an unmetered network. The first download, and **Sync now**, may use mobile data after the user taps a button.
+- A new art index is downloaded whenever there is one (from M3).
 - **Sync now** (Settings) forces all of these.
-- **Fallback:** if the manifest can't be reached, the app compares `/bulk-data/default_cards` `updated_at` with `meta` itself.
+- **Fallback:** if the manifest can't be reached, the app reads `/bulk-data/default_cards` `updated_at` itself and downloads when it is at least 7 days newer than the local catalog.
+- WorkManager scheduling (§7.3) and Scryfall card migrations (§7.3 step 5) start in M1, when `collection.db` exists. M0 checks on every launch.
 - The catalog sits behind a `CatalogSource` interface. A CI-built hosted catalog is possible later as a new data source, but only with Scryfall's explicit permission (§10.1).
 
 ### 7.5 Fuzzy name matching

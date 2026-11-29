@@ -41,6 +41,9 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Deleting a folder leaves dangling origins elsewhere.** Copies outside the folder whose origin is the deleted folder keep that origin, so Return sends them to Unsorted rather than the folder's parent. Decide whether delete should repoint those origins. [M1a Task 7]
 - **`CheckDeck` undercounts without a catalog.** Entries the catalog doesn't know are skipped, so with no catalog installed the deck size is low. Show this in the M1b deck check UI. [M1a Task 7]
 
+- **A merge whose target never reaches the catalog stalls migrations forever.** If the new printing is one the catalog filters out, `waitingForCatalog` stays true, the checkpoint never moves, and every run re-reads up to 200 pages. Add a per-migration retry limit or skip. Fix before M1b schedules migrations. [M1a Task 10]
+- **`printing.finishes.first()` throws on a printing with no finishes** (`ScryfallMigrations.kt`). Scryfall always lists finishes today. [M1a Task 10]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
@@ -66,6 +69,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **Container and slot tests.** `deletingADeckReturnsItsCards…` doesn't assert the origin stays `binder` (a regression to `recordOrigin = true` would pass). Untested: one-step undo of a folder delete, a deck both inside and homed in the deleted folder, `updateDeck` on a folder, moving a deck into a deck, `remove` restoring the origin. [M1a Task 7]
 
+- **Migration tests.** Missing: a migrated copy that keeps its finish, a slot with no filler whose preferred printing merges into another card, invariant checks after the first test. [M1a Task 10]
+
 ## Spec and code alignment
 
 - **Accept header.** Spec §7.6 says `Accept: application/json`, but the client sends `application/json;q=0.9,*/*;q=0.8`. Pick one and align the spec or the code. [Task 5 review]
@@ -77,6 +82,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Stale-undo rule differs slightly from the spec.** Undo is refused when the inverse's expected state no longer matches, not when "a later batch depends on it": a copy changed and then changed back can still be undone. Write this down in spec §6.6. [M1a Task 4]
 
 - **Dismantle destination.** §6.5 says "a folder the user picks"; the code also accepts Unsorted. Update the spec. [M1a Task 6]
+
+- **§7.3 step 5 wording.** It says copies never point at a deleted id; the code keeps them and reports them ("needs attention" in M1b). Align the spec. [M1a Task 10]
 
 ## Build hygiene
 

@@ -59,6 +59,10 @@ sqldelight {
         create("CollectionDatabase") {
             packageName.set("dev.edulpn.cardscanner.data.collection.db")
             srcDirs.setFrom("src/commonMain/collectionSqldelight")
+            // collection.db holds the user's data and is never rebuilt, so every schema version is kept and each
+            // future migration (.sqm) is verified against the committed snapshots.
+            schemaOutputDirectory.set(file("src/commonMain/collectionSqldelight/databases"))
+            verifyMigrations.set(true)
         }
     }
 }

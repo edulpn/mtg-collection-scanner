@@ -75,9 +75,8 @@ data class CollectionState(
                     event.after.deckId == event.before.deckId &&
                     event.after.copyId == event.before.copyId,
             ) { "A slot edit can't change its deck or card copy." }
-            event.after.copyId?.let { filler ->
-                ensure(copies[filler]?.oracleId == event.after.oracleId) { "The slot's card must match the copy filling it." }
-            }
+            // The filler's card is checked against the slot's once the whole batch is applied (checkInvariants): a
+            // Scryfall merge into another card changes the copy and its slot together, in either order on undo.
             copy(slots = slots + (event.after.id to event.after))
         }
         is SlotFilled -> {

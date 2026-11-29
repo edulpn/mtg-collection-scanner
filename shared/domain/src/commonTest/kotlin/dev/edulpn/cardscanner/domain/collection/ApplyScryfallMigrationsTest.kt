@@ -85,6 +85,25 @@ class ApplyScryfallMigrationsTest {
     }
 
     @Test
+    fun aMergeIntoAnotherCardCanBeUndone() = runTest {
+        ledger.commit("seed") {
+            listOf(
+                ContainerCreated(deck),
+                CopyAdded(aCopy(1, printing = chainStart, containerId = deck.id, origin = ContainerId.UNSORTED)),
+                SlotAdded(aSlot(1, deck.id, chainStart.oracleId)),
+                SlotFilled(SlotId("slot-1"), CopyId("copy-1")),
+            )
+        }
+        val before = ledger.current()
+        source.migrations = listOf(merge("m1", from = 5, to = 3))
+        apply()
+
+        ledger.undo(ledger.history().first { it.label == "Scryfall card updates" }.id)
+
+        assertEquals(before, ledger.current())
+    }
+
+    @Test
     fun deletedPrintingsAreReportedNotTouched() = runTest {
         ledger.commit("seed") { listOf(CopyAdded(aCopy(1, printing = gone))) }
         source.migrations = listOf(CardMigration("d1", CardMigration.Strategy.DELETE, gone.id, newPrintingId = null))

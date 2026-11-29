@@ -6,6 +6,7 @@ import dev.edulpn.cardscanner.domain.collection.BatchSummary
 import dev.edulpn.cardscanner.domain.collection.CollectionState
 import dev.edulpn.cardscanner.domain.collection.CollectionStore
 import dev.edulpn.cardscanner.domain.collection.summary
+import kotlinx.coroutines.CompletableDeferred
 
 /** A [CollectionStore] in memory. It applies batches with the domain's own reducer, like the SQL store's tables do. */
 class InMemoryCollectionStore(initial: CollectionState = CollectionState.EMPTY) : CollectionStore {
@@ -17,6 +18,12 @@ class InMemoryCollectionStore(initial: CollectionState = CollectionState.EMPTY) 
     var failNextCommit: Exception? = null
     var commits: Int = 0
         private set
+
+    /**
+     * When set, [commit] saves the batch and then waits for this before returning, like a write that finished on
+     * another thread. Cancelling the caller during the wait leaves the batch saved.
+     */
+    var afterSave: CompletableDeferred<Unit>? = null
 
     override suspend fun load(): CollectionState = state
 
@@ -32,6 +39,7 @@ class InMemoryCollectionStore(initial: CollectionState = CollectionState.EMPTY) 
         }
         batches += batch
         commits++
+        afterSave?.await()
     }
 
     override suspend fun history(limit: Int): List<BatchSummary> = batches.asReversed().take(limit).map { it.summary() }

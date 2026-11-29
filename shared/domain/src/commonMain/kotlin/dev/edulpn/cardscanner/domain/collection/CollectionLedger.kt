@@ -2,11 +2,13 @@
 
 package dev.edulpn.cardscanner.domain.collection
 
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
@@ -39,8 +41,7 @@ class CollectionLedger(
         if (events.isEmpty()) return@withLock null
         val next = current.applyAll(events)
         val batch = Batch(BatchId(ids.next()), label, clock.now(), events)
-        store.commit(batch)
-        _state.value = next
+        persist(batch, next)
         batch
     }
 
@@ -59,12 +60,20 @@ class CollectionLedger(
             throw CollectionError.UndoConflict("later changes depend on it.")
         }
         val batch = Batch(BatchId(ids.next()), "Undo: ${target.label}", clock.now(), inverse, undoesBatchId = target.id)
-        store.commit(batch)
-        _state.value = next
+        persist(batch, next)
         batch
     }
 
     suspend fun history(limit: Int = 200): List<BatchSummary> = store.history(limit)
+
+    /**
+     * Writes [batch] and publishes [next]. Both run even if the caller is cancelled: a write can finish after the
+     * caller's scope is gone (a screen closed), and the published state must never fall behind what was saved.
+     */
+    private suspend fun persist(batch: Batch, next: CollectionState) = withContext(NonCancellable) {
+        store.commit(batch)
+        _state.value = next
+    }
 
     private suspend fun loaded(): CollectionState =
         _state.value ?: store.load().also { loadedState ->

@@ -26,7 +26,6 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **`checkInvariants` doesn't check map keys against ids.** A state loaded from the store whose container, copy or slot map key differs from the entity's id goes unnoticed. [M1a Task 2]
 
-- **Ledger state can fall behind the store.** If `store.commit` throws after the data was saved (say, cancellation right after the SQL commit), `CollectionLedger` keeps the old in-memory state. Reset `_state` to null on a failed commit so the next call reloads from the store. [M1a Task 4]
 - **Redo through History is awkward.** Once an undo is itself undone, the original batch still counts as undone, so only the redo batch can be undone again; labels stack ("Undo: Undo: Add"). Decide the History UX in M1b. [M1a Task 4]
 
 - **`bestMissingSlot` tie with no preference.** A slot with no preferred printing ties with a slot preferring a different printing, so slot id decides. The slot with no preference should probably win. [M1a Task 5]
@@ -36,6 +35,7 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **`markUndone` is unguarded.** It silently updates 0 rows for an unknown `undoesBatchId` and overwrites an existing `undone_by_id`; only the ledger prevents both. [M1a Task 9]
 - **Unknown event types fail to decode.** `ignoreUnknownKeys` doesn't cover an unknown event `type`, so a log written by a newer app version throws on read (matters for restoring newer backups, §9). [M1a Task 9]
 
+- **Deck origins on Dismantle and deck delete.** Deleting deck D moves a copy whose origin is deck E into E with `recordOrigin = false`, so it sits in E with origin E: Return does nothing and Dismantling E sends it to Unsorted. Settle together with the next item: skip deck origins, or record D as the origin. [M1a PR review]
 - **Dismantle can send copies into another deck.** A copy whose origin is another deck (moved deck to deck) goes back into that deck on Dismantle, possibly adding a slot there. That follows the spec literally; decide whether Dismantle should skip deck origins. The label's deck name is also read outside the commit. [M1a Task 6]
 
 - **Deleting a folder leaves dangling origins elsewhere.** Copies outside the folder whose origin is the deleted folder keep that origin, so Return sends them to Unsorted rather than the folder's parent. Decide whether delete should repoint those origins. [M1a Task 7]
@@ -80,6 +80,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **SQL property test never restarts the ledger.** `SqlCollectionPropertiesTest` reloads through a fresh `SqlCollectionStore` on the same database, but never builds a second `CollectionLedger` over it to check the log and undo still work after a restart. [M1a Task 11]
 - **`UuidIdGeneratorTest` doesn't check the version nibble or variant bits.** [M1a Task 11]
+
+- **No recovery when `collection.db` fails its invariants on load.** `CollectionLedger.loaded` throws, so one bad row makes the whole collection unreadable. M1b needs a recovery path (offer restore from backup, export the raw data). [M1a PR review]
 
 ## Spec and code alignment
 

@@ -8,6 +8,9 @@ import dev.edulpn.cardscanner.testing.InMemoryCollectionStore
 import dev.edulpn.cardscanner.testing.SequentialIds
 import dev.edulpn.cardscanner.testing.aCopy
 import dev.edulpn.cardscanner.testing.aFolder
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -105,5 +108,19 @@ class CollectionLedgerTest {
     @Test
     fun anUnknownBatchCantBeUndone() = runTest {
         assertFailsWith<CollectionError.NotFound> { ledger.undo(BatchId("nope")) }
+    }
+
+    @Test
+    fun aCommitCancelledAfterItWasSavedIsStillPublished() = runTest {
+        val saved = CompletableDeferred<Unit>()
+        store.afterSave = saved
+        val job = launch { ledger.commit("Add Sol Ring") { listOf(CopyAdded(sol)) } }
+        runCurrent() // the batch is saved and the store is still returning
+        job.cancel()
+        saved.complete(Unit)
+        job.join()
+
+        assertEquals(1, store.commits)
+        assertEquals(store.state, ledger.current())
     }
 }

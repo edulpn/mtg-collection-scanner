@@ -1,0 +1,31 @@
+# Hardening backlog
+
+Non-critical items raised during the M0 task reviews (and implementer reports) that didn't block a merge. Each one is a candidate for a later hardening pass. Source in brackets.
+
+## Correctness edge cases
+
+- **Stale search cache after a schema-mismatch reset.** `CatalogDatabaseHolder` deletes the current catalog when its `schema_version` is missing or wrong, but doesn't bump `version`. `DefaultCardSearchRepository` keys its matcher cache on `version`, so it can keep serving names from the deleted catalog until the next swap. Fix: bump `version` on that reset too, and add a test. [Task 7 review]
+- **Candidate sidecar cleanup assumes a clean close.** `swapIn` deletes the candidate's `-wal`/`-shm`/`-journal` files before the atomic move. That's safe only if the builder closed the driver cleanly, which checkpoints the WAL. Consider an explicit `PRAGMA wal_checkpoint(TRUNCATE)` or `journal_mode=DELETE` on the candidate, plus a test. [Task 7 review]
+
+## Test coverage gaps
+
+- **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
+- **`AndroidNetworkStatus`** is only compiled, never tested. A Robolectric or instrumented test would cover unmetered detection. [Task 8]
+- **`CatalogValidation.PRODUCTION`** (at least 80 000 printings; Island, Sol Ring and Lightning Bolt present) has never run against the real bulk file. Consider an opt-in integration test or a pipeline check that builds a catalog from the real file. [Task 8]
+- **`ScryfallClient.download`** is tested only through MockEngine, not a real engine (OkHttp/Darwin) or real chunked or slow responses. [Task 5]
+
+## Spec and code alignment
+
+- **Accept header.** Spec §7.6 says `Accept: application/json`, but the client sends `application/json;q=0.9,*/*;q=0.8`. Pick one and align the spec or the code. [Task 5 review]
+
+## Build hygiene
+
+- **Coroutine test opt-ins.** `RateLimiterTest` and `ScryfallClientTest` use `testScheduler.timeSource` and `currentTime` without `@OptIn(ExperimentalCoroutinesApi::class)`, which produces compiler warnings. [Task 5]
+- **Android lint warnings** in `androidApp`:
+  - `DataExtractionRules`: `allowBackup` on targetSdk 31+ needs `dataExtractionRules`. Decide what gets backed up; the collection DB will matter in M1.
+  - `MissingApplicationIcon`.
+
+  [Task 1]
+- **Gradle 11 deprecation.** A plugin calls `Configuration.setVisible`, which Gradle 11 removes. Track the AGP, Kotlin and SQLDelight updates that fix it. [Task 1]
+- **Wrapper verification.** The `gradle-wrapper.jar` checksum hasn't been checked against Gradle's published value. Add `distributionSha256Sum` to `gradle-wrapper.properties` and/or `gradle/actions/wrapper-validation` in CI. [Task 1 review]
+- **CI never run.** `ci.yml` and `freshness.yml` have only been checked as valid YAML; they haven't run on GitHub Actions yet. Confirm on the first push or PR. [Tasks 1, 9]

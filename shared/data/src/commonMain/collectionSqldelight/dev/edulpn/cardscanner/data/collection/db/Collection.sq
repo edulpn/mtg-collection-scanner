@@ -1,0 +1,137 @@
+-- collection.db is the user's data: precious, backed up, and it refers to printings only by id (spec §7.1).
+-- Current-state tables mirror CollectionState; batch and batch_event are the append-only change log (spec §6.6).
+
+CREATE TABLE container (
+  id TEXT NOT NULL PRIMARY KEY,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  parent_id TEXT,
+  format TEXT,
+  home_id TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE card_copy (
+  id TEXT NOT NULL PRIMARY KEY,
+  printing_id TEXT NOT NULL,
+  oracle_id TEXT NOT NULL,
+  finish TEXT NOT NULL,
+  condition TEXT NOT NULL,
+  language TEXT NOT NULL,
+  container_id TEXT NOT NULL,
+  origin_id TEXT,
+  price_paid_minor INTEGER,
+  price_paid_currency TEXT,
+  acquired_on TEXT,
+  notes TEXT NOT NULL,
+  flags TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX card_copy_container ON card_copy(container_id);
+CREATE INDEX card_copy_printing ON card_copy(printing_id);
+
+CREATE TABLE deck_slot (
+  id TEXT NOT NULL PRIMARY KEY,
+  deck_id TEXT NOT NULL,
+  zone TEXT NOT NULL,
+  oracle_id TEXT NOT NULL,
+  preferred_printing_id TEXT,
+  copy_id TEXT UNIQUE
+);
+
+CREATE INDEX deck_slot_deck ON deck_slot(deck_id);
+
+CREATE TABLE batch (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL UNIQUE,
+  label TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  undoes_id TEXT,
+  undone_by_id TEXT
+);
+
+CREATE TABLE batch_event (
+  batch_id TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  payload TEXT NOT NULL,
+  PRIMARY KEY (batch_id, position)
+);
+
+CREATE TABLE collection_meta (
+  meta_key TEXT NOT NULL PRIMARY KEY,
+  meta_value TEXT NOT NULL
+);
+
+INSERT INTO container(id, kind, name, parent_id, format, home_id, created_at)
+VALUES ('unsorted', 'UNSORTED', 'Unsorted', NULL, NULL, NULL, '1970-01-01T00:00:00Z');
+
+allContainers:
+SELECT * FROM container;
+
+allCopies:
+SELECT * FROM card_copy;
+
+allSlots:
+SELECT * FROM deck_slot;
+
+insertContainer:
+INSERT INTO container VALUES ?;
+
+replaceContainer:
+INSERT OR REPLACE INTO container VALUES ?;
+
+deleteContainer:
+DELETE FROM container WHERE id = ?;
+
+insertCopy:
+INSERT INTO card_copy VALUES ?;
+
+replaceCopy:
+INSERT OR REPLACE INTO card_copy VALUES ?;
+
+moveCopy:
+UPDATE card_copy SET container_id = ?, origin_id = ? WHERE id = ?;
+
+deleteCopy:
+DELETE FROM card_copy WHERE id = ?;
+
+insertSlot:
+INSERT INTO deck_slot VALUES ?;
+
+replaceSlot:
+INSERT OR REPLACE INTO deck_slot VALUES ?;
+
+setSlotCopy:
+UPDATE deck_slot SET copy_id = ? WHERE id = ?;
+
+deleteSlot:
+DELETE FROM deck_slot WHERE id = ?;
+
+insertBatch:
+INSERT INTO batch(id, label, created_at, undoes_id) VALUES (?, ?, ?, ?);
+
+markUndone:
+UPDATE batch SET undone_by_id = ? WHERE id = ?;
+
+insertEvent:
+INSERT INTO batch_event(batch_id, position, payload) VALUES (?, ?, ?);
+
+recentBatches:
+SELECT batch.id, batch.label, batch.created_at, batch.undoes_id, batch.undone_by_id,
+  (SELECT count(*) FROM batch_event WHERE batch_event.batch_id = batch.id) AS event_count
+FROM batch
+ORDER BY batch.seq DESC
+LIMIT ?;
+
+batchById:
+SELECT * FROM batch WHERE id = ?;
+
+eventsOf:
+SELECT payload FROM batch_event WHERE batch_id = ? ORDER BY position;
+
+putMeta:
+INSERT OR REPLACE INTO collection_meta(meta_key, meta_value) VALUES (?, ?);
+
+metaValue:
+SELECT meta_value FROM collection_meta WHERE meta_key = ?;

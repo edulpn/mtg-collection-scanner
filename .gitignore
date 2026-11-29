@@ -1,0 +1,40 @@
+# macOS
+.DS_Store
+
+# Gradle / Kotlin
+.gradle/
+build/
+.kotlin/
+local.properties
+*.hprof
+
+# IDEs
+.idea/
+*.iml
+.fleet/
+.vscode/
+
+# Android
+captures/
+*.apk
+*.aab
+*.keystore
+*.jks
+google-services.json
+
+# Xcode / iOS
+xcuserdata/
+DerivedData/
+*.xcuserstate
+iosApp/Pods/
+*.xcframework
+
+# Python (pipeline/)
+.venv/
+__pycache__/
+*.pyc
+pipeline/.cache/
+
+# Local-only scan data: card photos are Wizards' IP and never get committed (spec §11.2)
+corpus/
+*.mtgbackup

@@ -32,6 +32,7 @@ fun aPrinting(
     releasedAt: String = "2024-01-01",
     isPromo: Boolean = false,
     finishes: Set<Finish> = setOf(Finish.NONFOIL),
+    isArtSeries: Boolean = false,
 ): Printing = Printing(
     id = PrintingId(testUuid(n)),
     oracleId = oracleIdOf(oracle),
@@ -45,6 +46,7 @@ fun aPrinting(
     finishes = finishes,
     releasedAt = releasedAt,
     isPromo = isPromo,
+    isArtSeries = isArtSeries,
     artist = "Test Artist",
     typeLine = "Artifact",
     thumbnailUrl = "https://cards.scryfall.io/small/front/test/$n.jpg",

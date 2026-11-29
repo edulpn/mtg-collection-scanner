@@ -9,6 +9,7 @@ import dev.edulpn.cardscanner.domain.catalog.Money
 import dev.edulpn.cardscanner.domain.catalog.Rarity
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -74,5 +75,13 @@ class ScryfallCardMapperTest {
     fun malformedValuesAreSkippedNotThrown() {
         val line = ScryfallFixtures.SOL_RING.replace("\"released_at\":\"2021-04-23\"", "\"released_at\":\"soon\"")
         assertEquals(ScryfallCardMapper.Result.Skipped(ScryfallCardMapper.SkipReason.INVALID), map(line))
+    }
+
+    @Test
+    fun flagsArtSeriesCards() {
+        assertFalse(row(ScryfallFixtures.SOL_RING).printing.isArtSeries)
+        val artCard = row(ScryfallFixtures.SOL_RING.replace("\"layout\":\"normal\"", "\"layout\":\"art_series\""))
+        assertTrue(artCard.printing.isArtSeries)
+        assertEquals("art_series", artCard.layout)
     }
 }

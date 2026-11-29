@@ -58,4 +58,33 @@ class DefaultCardSearchRepositoryTest {
         store.names = emptyList()
         assertTrue(repository.search("sol ring").isEmpty())
     }
+
+    @Test
+    fun artSeriesCardsRankBelowRealCards() = runTest {
+        val artCard = aPrinting(n = 10, name = "Insectile Aberration // Insectile Aberration", oracle = 10, isArtSeries = true)
+        val delver = aPrinting(n = 11, name = "Delver of Secrets // Insectile Aberration", oracle = 11)
+        store.printings = listOf(artCard, delver)
+        store.names = listOf(
+            CardName(oracleIdOf(10), "Insectile Aberration // Insectile Aberration"),
+            CardName(oracleIdOf(10), "Insectile Aberration"),
+            CardName(oracleIdOf(11), "Delver of Secrets // Insectile Aberration"),
+            CardName(oracleIdOf(11), "Insectile Aberration"),
+        )
+
+        val results = repository.search("insectile aberation")
+
+        assertEquals(listOf(oracleIdOf(11), oracleIdOf(10)), results.map { it.oracleId })
+    }
+
+    @Test
+    fun artSeriesCardsDontCrowdRealCardsOutOfTheLimit() = runTest {
+        val artCards = (20..24).map { aPrinting(n = it, name = "Sol Ring", oracle = it, isArtSeries = true) }
+        store.printings = artCards + newest
+        store.names = artCards.map { CardName(it.oracleId, "Sol Ring") } + CardName(oracleIdOf(1), "Sol Rings")
+
+        val results = repository.search("sol ring", limit = 3)
+
+        assertEquals(3, results.size)
+        assertEquals(oracleIdOf(1), results.first().oracleId)
+    }
 }

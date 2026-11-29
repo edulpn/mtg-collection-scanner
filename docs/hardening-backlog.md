@@ -9,10 +9,6 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **Search query cleared when a sync finishes.** On the emulator, typing a query during **Sync now** worked. When the new catalog swapped in, the search screen came back empty ("Type at least two letters…"). The catalog gate probably recreates its content when the status changes. Keep the query, for example by hoisting `CardSearchViewModel` above the gate or keying the content so it isn't rebuilt. [M0 emulator check]
 
-## Search quality
-
-- **Art Series cards rank above real cards in search.** "insectile aberation" lists *Insectile Aberration // Insectile Aberration* (Midnight Hunt **Art Series**) above *Delver of Secrets*. "sol rinq" and "lightning bolt" also return Art Series entries, and *Ensoul Ring* from "Unknown Event" (a playtest card) appears too. **Owner decision (2026-11-29):** keep Art Series in the catalog, because they're collectible and trackable, but rank them below real cards. Deck building later accepts only real cards. Next step: rank `layout = art_series` lower in `DefaultCardSearchRepository` and add a test. [M0 emulator check]
-
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
@@ -37,5 +33,11 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
   [Task 1]
 - **Gradle 11 deprecation.** A plugin calls `Configuration.setVisible`, which Gradle 11 removes. Track the AGP, Kotlin and SQLDelight updates that fix it. [Task 1]
-- **Wrapper verification.** The `gradle-wrapper.jar` checksum hasn't been checked against Gradle's published value. Add `distributionSha256Sum` to `gradle-wrapper.properties` and/or `gradle/actions/wrapper-validation` in CI. [Task 1 review]
-- **CI never run.** `ci.yml` and `freshness.yml` have only been checked as valid YAML; they haven't run on GitHub Actions yet. Confirm on the first push or PR. [Tasks 1, 9]
+- **`freshness.yml` hasn't run yet.** `ci.yml` passed on PR #1, but the freshness workflow only runs from `main` (cron or manual dispatch), so its split build/deploy jobs are untested until after the merge. Run it once by hand with `gh workflow run freshness.yml` and check the manifest at https://edulpn.github.io/mtg-collection-scanner/manifest.json. [Tasks 1, 9; CI review]
+
+## Repository settings (owner action)
+
+From the CI security review. These are GitHub settings, so the owner changes them by hand:
+- A ruleset on `main` that requires the `android` and `pipeline` checks, requires PRs and blocks force pushes and deletion.
+- "Require actions to be pinned to a full-length commit SHA", enabled only after the SHA pins reach `main`.
+- Optionally, "Require approval for all external contributors" for fork-PR workflows.

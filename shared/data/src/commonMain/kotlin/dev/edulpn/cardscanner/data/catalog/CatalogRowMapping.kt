@@ -15,6 +15,9 @@ import dev.edulpn.cardscanner.domain.catalog.Rarity
 import dev.edulpn.cardscanner.domain.catalog.SetCode
 import dev.edulpn.cardscanner.data.catalog.db.Printing as PrintingRow
 
+/** Scryfall's `layout` for Art Series cards. */
+internal const val ART_SERIES_LAYOUT = "art_series"
+
 internal fun CatalogRow.toPrintingRow(): PrintingRow = PrintingRow(
     id = printing.id.value,
     oracle_id = printing.oracleId.value,
@@ -63,6 +66,7 @@ internal fun PrintingRow.toDomain(): Printing = Printing(
     finishes = finishes.split(',').map(Finish::valueOf).toSet(),
     releasedAt = released_at,
     isPromo = promo != 0L,
+    isArtSeries = layout == ART_SERIES_LAYOUT,
     artist = artist,
     typeLine = type_line,
     thumbnailUrl = image_small,

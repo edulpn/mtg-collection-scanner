@@ -25,9 +25,9 @@ class SqlCatalogStoreTest {
     private val store = SqlCatalogStore(holder, Dispatchers.Unconfined)
     private val meta = CatalogMeta(Instant.parse("2026-11-29T10:06:25.324Z"), "sha256:abc", printingCount = 3)
 
-    private fun row(n: Int, oracle: Int = n, releasedAt: String = "2024-01-01", names: Set<String>? = null) = aPrinting(n = n, oracle = oracle, releasedAt = releasedAt).let { printing ->
+    private fun row(n: Int, oracle: Int = n, releasedAt: String = "2024-01-01", names: Set<String>? = null, isArtSeries: Boolean = false) = aPrinting(n = n, oracle = oracle, releasedAt = releasedAt, isArtSeries = isArtSeries).let { printing ->
         CatalogRow(
-            printing = printing, layout = "normal", frame = "2015", manaCost = "{1}", manaValue = 1.0, colorIdentity = "",
+            printing = printing, layout = if (isArtSeries) "art_series" else "normal", frame = "2015", manaCost = "{1}", manaValue = 1.0, colorIdentity = "",
             legalitiesJson = "{}", imageLarge = null, imageArtCrop = null,
             faces = emptyList(), names = names ?: setOf(printing.name),
         )
@@ -88,5 +88,15 @@ class SqlCatalogStoreTest {
         assertEquals(newer, store.meta())
         assertNull(store.printing(row(1).printing.id))
         assertEquals(2L, holder.version.value)
+    }
+
+    @Test
+    fun artSeriesSurvivesTheRoundTrip() = runTest {
+        val rows = listOf(row(1), row(2, isArtSeries = true))
+        buildCandidate(rows, meta)
+        holder.swapIn(files.next)
+
+        assertEquals(rows[1].printing, store.printing(rows[1].printing.id))
+        assertFalse(store.printing(rows[0].printing.id)!!.isArtSeries)
     }
 }

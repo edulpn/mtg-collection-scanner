@@ -10,7 +10,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Owns search policy: which printing represents a card, and when the in-memory matcher is rebuilt. */
+/**
+ * Owns search policy: which printing represents a card, that Art Series cards rank below real cards, and when the
+ * in-memory matcher is rebuilt.
+ */
 class DefaultCardSearchRepository(
     private val catalog: CatalogStore,
     private val catalogVersion: StateFlow<Long>,
@@ -23,12 +26,16 @@ class DefaultCardSearchRepository(
     override suspend fun search(query: String, limit: Int): List<CardSearchResult> {
         if (query.trim().length < MIN_QUERY_LENGTH) return emptyList()
         val matcher = matcher() ?: return emptyList()
-        val matches = withContext(compute) { matcher.match(query, limit) }
-        return matches.mapNotNull { match ->
-            val printings = catalog.printingsOf(match.oracleId)
-            val representative = printings.firstOrNull { !it.isPromo } ?: printings.firstOrNull() ?: return@mapNotNull null
-            CardSearchResult(match.oracleId, representative, match.score)
-        }
+        // Over-fetch so Art Series cards, which rank last, can't crowd real cards out of the limit.
+        val matches = withContext(compute) { matcher.match(query, limit * 2) }
+        return matches
+            .mapNotNull { match ->
+                val printings = catalog.printingsOf(match.oracleId)
+                val representative = printings.firstOrNull { !it.isPromo } ?: printings.firstOrNull() ?: return@mapNotNull null
+                CardSearchResult(match.oracleId, representative, match.score)
+            }
+            .sortedBy { it.printing.isArtSeries } // stable: keeps match order within each group
+            .take(limit)
     }
 
     private suspend fun matcher(): TrigramNameMatcher? = mutex.withLock {

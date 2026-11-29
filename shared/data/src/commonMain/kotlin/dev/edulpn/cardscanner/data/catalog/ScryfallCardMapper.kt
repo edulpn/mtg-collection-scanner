@@ -50,6 +50,7 @@ class ScryfallCardMapper(private val json: Json) {
                 finishes = finishes,
                 releasedAt = card.releasedAt,
                 isPromo = card.promo,
+                isArtSeries = card.layout == ART_SERIES_LAYOUT,
                 artist = card.artist ?: front?.artist,
                 typeLine = card.typeLine ?: faces.mapNotNull { it.typeLine }.joinToString(" // "),
                 thumbnailUrl = images?.small,

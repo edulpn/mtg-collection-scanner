@@ -30,6 +30,11 @@ data class Printing(
     /** ISO-8601 date, `yyyy-MM-dd`. */
     val releasedAt: String,
     val isPromo: Boolean,
+    /**
+     * An Art Series card (Scryfall layout `art_series`): collectible and trackable, but not a game card, so it
+     * never goes in a deck and ranks below real cards in search.
+     */
+    val isArtSeries: Boolean = false,
     val artist: String?,
     val typeLine: String,
     /** Scryfall `small` full-card image. */

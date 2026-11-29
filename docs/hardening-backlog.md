@@ -39,6 +39,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **No tests for self-referencing containers.** `CollectionState` rejects a folder that is its own parent and a deck that is its own home (checked by hand in review), but `CollectionStateTest` doesn't assert it. Add the cases to `containerTreesStayValid`. [M1a Task 2]
 
+- **Deck rules and legality parsing tests.** Nothing covers Brawl, a `CommanderCount` warning (zero or three commanders), the color check being skipped without a commander, `parseLegalities` falling back on unreadable JSON, or `ManaColor.parse` with an unknown letter. [M1a Task 3]
+
 ## Spec and code alignment
 
 - **Accept header.** Spec §7.6 says `Accept: application/json`, but the client sends `application/json;q=0.9,*/*;q=0.8`. Pick one and align the spec or the code. [Task 5 review]
@@ -56,6 +58,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
   [Task 1]
 - **Gradle 11 deprecation.** A plugin calls `Configuration.setVisible`, which Gradle 11 removes. Track the AGP, Kotlin and SQLDelight updates that fix it. [Task 1]
+
+- **Duplicate legalities serializer.** `CatalogRowMapping.kt` and `ScryfallCardMapper.kt` each define a private `LEGALITIES_SERIALIZER`; share one internal value. `CatalogRow` also carries color identity twice (`printing.colorIdentity` and the `colorIdentity` string), and only the string is written. [M1a Task 3]
 
 ## Repository settings (owner action)
 

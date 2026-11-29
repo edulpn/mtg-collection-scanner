@@ -24,6 +24,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
   - Partner pairs aren't validated beyond "1–2 commanders".
   - Cards that allow any number of copies ("A deck can have any number of cards named…") get the normal copy limit.
 
+- **`checkInvariants` doesn't check map keys against ids.** A state loaded from the store whose container, copy or slot map key differs from the entity's id goes unnoticed. [M1a Task 2]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
@@ -34,6 +36,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Koin `verify()` skips interface-bound definitions.** It checks only the constructor of each definition's declared type and ignores qualifiers. That leaves seven lambda definitions unchecked: `CatalogStore`, `CatalogInstaller`, `FreshnessSource`, `CardSearchRepository`, `HttpClientEngine`, `CatalogDriverFactory` and `NetworkStatus`. As a result the `Context` and `StateFlow` entries in `extraTypes` do nothing. Add a `shared/app` jvmTest that starts Koin with `appModules()` plus a JVM fake platform module and resolves each interface and both ViewModels. [Task 12 review]
 
 - **`aCopy(finish = …)` skips `requireFinish`.** The fixture can build copies with a finish their printing lacks, so a test could pass on state the app forbids. [M1a Task 1]
+
+- **No tests for self-referencing containers.** `CollectionState` rejects a folder that is its own parent and a deck that is its own home (checked by hand in review), but `CollectionStateTest` doesn't assert it. Add the cases to `containerTreesStayValid`. [M1a Task 2]
 
 ## Spec and code alignment
 

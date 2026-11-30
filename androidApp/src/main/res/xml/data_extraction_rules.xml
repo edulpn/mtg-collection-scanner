@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12 and later. Android's own backup and phone-to-phone transfer carry the collection and nothing else:
+  the card catalog is re-downloaded, and the backup folder setting belongs to the old phone (both live in the
+  no-backup directory). The -wal and -journal files go along so SQLite can finish or undo a write that was cut off.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="database" path="collection.db" />
+        <include domain="database" path="collection.db-wal" />
+        <include domain="database" path="collection.db-journal" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="collection.db" />
+        <include domain="database" path="collection.db-wal" />
+        <include domain="database" path="collection.db-journal" />
+    </device-transfer>
+</data-extraction-rules>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 (the minimum this app supports): the same rule as data_extraction_rules.xml, in the older format. -->
+<full-backup-content>
+    <include domain="database" path="collection.db" />
+    <include domain="database" path="collection.db-wal" />
+    <include domain="database" path="collection.db-journal" />
+</full-backup-content>

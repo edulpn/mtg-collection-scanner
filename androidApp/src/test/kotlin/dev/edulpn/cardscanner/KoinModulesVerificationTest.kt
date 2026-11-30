@@ -1,6 +1,7 @@
 package dev.edulpn.cardscanner
 
 import android.content.Context
+import androidx.work.WorkerParameters
 import dev.edulpn.cardscanner.app.AppConfig
 import dev.edulpn.cardscanner.app.androidPlatformModule
 import dev.edulpn.cardscanner.app.appModules
@@ -37,6 +38,7 @@ class KoinModulesVerificationTest {
                 HttpClientConfig::class,             // built inside scryfallHttpClient()
                 ContainerId::class, OracleId::class, // navigation arguments, passed with parametersOf
                 JsonConfiguration::class, SerializersModule::class, // built inside scryfallJson()
+                WorkerParameters::class,             // passed by Koin's worker factory when WorkManager builds a worker
             ),
         )
     }

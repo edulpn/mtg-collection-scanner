@@ -187,7 +187,6 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **Coroutine test opt-ins.** `RateLimiterTest` and `ScryfallClientTest` use `testScheduler.timeSource` and `currentTime` without `@OptIn(ExperimentalCoroutinesApi::class)`, which produces compiler warnings. [Task 5]
 - **Android lint warnings** in `androidApp`:
-  - `DataExtractionRules`: `allowBackup` on targetSdk 31+ needs `dataExtractionRules`. Decide what gets backed up; the collection DB will matter in M1.
   - `MissingApplicationIcon`.
 
   [Task 1]

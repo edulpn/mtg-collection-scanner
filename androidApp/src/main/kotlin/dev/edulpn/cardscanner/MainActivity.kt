@@ -7,9 +7,12 @@ import androidx.activity.enableEdgeToEdge
 import dev.edulpn.cardscanner.features.App
 
 class MainActivity : ComponentActivity() {
+    // A field, not a local: the pickers must be registered before the activity starts.
+    private val filePicker = ActivityFilePicker(this)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { App() }
+        setContent { App(filePicker) }
     }
 }

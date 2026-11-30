@@ -31,7 +31,6 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **`collection.db` has no foreign keys.** `card_copy.container_id`, `deck_slot.deck_id`/`copy_id` and `batch_event.batch_id` are unchecked, so integrity rests on `CollectionState` alone. Add FKs or record the choice. [M1a Task 9]
 - **`markUndone` is unguarded.** It silently updates 0 rows for an unknown `undoesBatchId` and overwrites an existing `undone_by_id`; only the ledger prevents both. [M1a Task 9]
-- **Unknown event types fail to decode.** `ignoreUnknownKeys` doesn't cover an unknown event `type`, so a log written by a newer app version throws on read (matters for restoring newer backups, §9). [M1a Task 9]
 
 - **Deck origins on Dismantle and deck delete.** Deleting deck D moves a copy whose origin is deck E into E with `recordOrigin = false`, so it sits in E with origin E: Return does nothing and Dismantling E sends it to Unsorted. Settle together with the next item: skip deck origins, or record D as the origin. [M1a PR review]
 - **Dismantle can send copies into another deck.** A copy whose origin is another deck (moved deck to deck) goes back into that deck on Dismantle, possibly adding a slot there. That follows the spec literally; decide whether Dismantle should skip deck origins. The label's deck name is also read outside the commit. [M1a Task 6]
@@ -39,7 +38,6 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Deleting a folder leaves dangling origins elsewhere.** Copies outside the folder whose origin is the deleted folder keep that origin, so Return sends them to Unsorted rather than the folder's parent. Decide whether delete should repoint those origins. [M1a Task 7]
 - **`CheckDeck` undercounts without a catalog.** Entries the catalog doesn't know are skipped, so with no catalog installed the deck size is low. Show this in the M1b deck check UI. [M1a Task 7]
 
-- **A merge whose target never reaches the catalog stalls migrations forever.** If the new printing is one the catalog filters out, `waitingForCatalog` stays true, the checkpoint never moves, and every run re-reads up to 200 pages. Add a per-migration retry limit or skip. Fix before M1b schedules migrations. [M1a Task 10]
 - **`printing.finishes.first()` throws on a printing with no finishes** (`ScryfallMigrations.kt`). Scryfall always lists finishes today. [M1a Task 10]
 
 - **Collection screens rebuild everything on each selection toggle.** `ContainerViewModel` and `DeckViewModel` rerun `build()` (catalog lookups, `needsAttention()` on the home, `checkDeck` with one query per entry on decks) for every toggle and message. Do the heavy part in `ledger.state.mapLatest { … }` and combine its result with selection and message. [M1b plan review]
@@ -89,6 +87,40 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **A failed daily backup shows only on the Backups screen.** Someone who never opens it won't know their backups stopped. Show it on Settings or the collection home, or post a notification. [M1c plan review]
 - **A staged backup can still be left behind when the app dies** between making it and removing it (the plan removes it on failure and on cancellation). The same sweep as for `incoming-…` files would cover it. [M1c plan review]
 
+- **A merge with no date is given up at once.** `ApplyScryfallMigrations` waits for a merge's printing only while the catalog is less than 3 days newer than the migration. A merge with no `performed_at` is abandoned as soon as any catalog is installed, even an older one. The plan chose this; Scryfall always sends a date today. [M1c Task 1]
+
+- **"Sync now" is ignored while migrations run.** `CatalogViewModel.launchRefresh` keeps its job active until the migrations finish, so a "Sync now" or "Retry" tapped meanwhile does nothing, though the screen already shows Ready. [M1c Task 2]
+- **The scheduled sync checks for a catalog outside the lock.** `SyncCardData.inBackground` reads `catalog.meta()` before taking the lock, so while the app's first download is still running the scheduled run skips instead of waiting. Harmless (it runs again next period) but undocumented. [M1c Task 2]
+
+- **Housekeeping after a restore can report a restore as failed.** In `RestoreBackup.restore`, if pruning the kept copies or `settings.update` throws after `reloadAfter` succeeded, the caller gets "couldn't restore" though the new collection is stored and shown, and `lastFingerprint` stays set. Make the housekeeping best-effort. [M1c Task 3]
+- **A failed prune records a saved backup as failed.** In `CreateBackup.toFolder`, if `prune()` throws after `folder.save` succeeded, `lastError` is set and `lastBackupAt` isn't updated. If `settings.update` throws inside the catch, that exception replaces the original error. [M1c Task 3]
+- **`folder.name()` is outside the try that records failures** in `CreateBackup`. It's safe only because the port contract says `name()` doesn't throw; nothing enforces that. [M1c Task 3]
+
+- **A crafted backup could open as an empty collection on Android.** `AndroidCollectionDriverFactory.open(path)` is lazy (SQLiteOpenHelper opens the file at the first query), so `SqlBackupArchive`'s "its database can't be opened" mapping never fires there, and Android's default `DatabaseErrorHandler` deletes and recreates a file it finds corrupt. A backup whose SHA-256 matches but whose database is corrupt (only a crafted file; `VACUUM INTO` writes a fresh one) could then be restored as an empty collection. Give `open(path)` a throwing error handler, or check the SQLite header first. [M1c Task 4]
+
+- **The restore dialog stays open during the restore.** `BackupViewModel.confirmRestore` clears `pendingRestore` inside the action, which isn't published until `reload()`, so the confirm dialog stays up with its buttons enabled for the whole restore. Taps are ignored safely. Clear it before `run()`. [M1c Task 5]
+- **Cancelling a restore can crash on an I/O error.** `BackupViewModel.cancelRestore` launches `restoreBackup.cancel(backup)` without a try/catch, so an error from `archive.discard` would escape. Catch and ignore non-cancellation exceptions. [M1c Task 5]
+- **Taking a folder shows "Checking…".** `folderPicked` uses `Work.READING_BACKUP`. [M1c Task 5]
+
+- **`AndroidBackupFolder.copyIn` can leak a stream.** The document's input stream opens before `createDirectories(directory)`; if that throws, the stream is never closed. Create the directory first. [M1c Task 6]
+- **`DailyBackupWorker` retries only on `BackupError`.** `CreateBackup.toFolder` wraps everything else, except `folder.name()` (see the `[M1c Task 3]` entry); anything that escapes ends the run with no retry. [M1c Task 6]
+
+- **The copy taken before a restore isn't synced to disk.** `SqlBackupArchive.create` writes the zip and moves it into place without an fsync, and the restore commits right after. A power loss a few seconds later can leave the restored rows durable but the `before-restore-*` copy empty or truncated. Sync the `.part` (and the directory) before the move, at least for before-restore copies. [M1c PR review]
+- **Two phones sharing one backup folder prune each other's backups.** `prune()` and `GetBackupOverview` treat every `collection-<time>` file as this install's. With a synced folder or a moved SD card, each phone deletes the other's backups and the restore list mixes both collections. Add a per-install id to the name or the manifest. [M1c PR review]
+- **"Save a copy to…" leaves a partial file on failure, and a failed overwrite loses the old file.** `AndroidBackupFolder.export` has none of the cleanup `save` has: a failed copy, or leaving the screen mid-copy, leaves an empty or truncated `.mtgbackup` at the chosen place. Overwriting an existing backup opens it with `"wt"`, which truncates it before the copy starts. Delete a document the picker just created when the copy fails, and write overwrites to a new document first. Some providers may also reject `"wt"`; fall back to `"w"` for a new, empty document. Saving to Google Drive is still unverified on a device. [M1c PR review]
+- **Two backups started in the same second share staging files.** The daily worker and a manual "Back up now" stage under the same `collection-<time>` name, so one can delete the other's snapshot or both can write one `.part`. Stage under a unique name, or serialize `SqlBackupArchive.create`. [M1c PR review]
+- **A sync that overlaps a restore can overwrite the restored migration checkpoint.** `ApplyScryfallMigrations` reads and writes the checkpoint outside the ledger lock, so a sync that is fetching when a restore lands writes the newest id over the backup's older one, and the merges in between are never applied to the restored copies. Compare-and-set the checkpoint under the ledger's lock, or have restores and syncs share one lock. [M1c PR review]
+- **Manifest counts and date aren't checked against the database.** The SHA-256 covers only `collection.db`, yet the restore dialog and the success message show the manifest's counts and date. Take the counts from the loaded state in `open()`, or refuse a backup whose manifest disagrees. [M1c PR review]
+- **Leaving the Backups screen mid-work cancels part of it.** Work runs in the screen's `viewModelScope` and Back stays enabled. Leaving during a restore skips the housekeeping (the fingerprint reset and pruning the kept copies) and the result message; leaving during "Save a copy to…" can leave an empty file. Run the work in an app-level scope or `NonCancellable`, or block Back while working. [M1c PR review]
+- **A newer backup format whose manifest no longer decodes says "not a backup".** `readManifest` decodes the whole manifest before checking `formatVersion`, so a later format that changes its fields gets "That file isn't a Card Scanner backup." instead of "update the app". Read `formatVersion` leniently first. [M1c PR review]
+- **A collection damaged at the SQLite level can be neither saved nor restored over.** Backups and the before-restore copy use `VACUUM INTO`, which fails on real page corruption, so the recovery screen can't save the data and every restore is refused. On Android the corruption can also reach the default error handler (see "Android deletes a database file it finds corrupt"), and the gate can then open on an empty collection. Fall back to copying the raw file as the before-restore copy, and add a JVM test with a garbled `collection.db`. [M1c PR review]
+- **Opening a picker can crash where no document UI exists.** `ActivityFilePicker` doesn't catch `ActivityNotFoundException` from `launch` (some work profiles, kiosk or TV builds), and `pending` stays set. Catch it and tell the user. [M1c PR review]
+- **"Sync now" during a scheduled sync waits silently, then downloads again.** While `CardDataSyncWorker` holds the `SyncCardData` lock, Settings still shows Ready, and the forced "Sync now" downloads the 80 MB catalog again right after the worker installed one. Settings also doesn't notice a catalog the worker installed. Skip a forced download when a run finished while waiting, expose "sync running", and watch the catalog version. [M1c PR review]
+- **A background refresh may not fit WorkManager's 10 minutes.** The scheduled full download and build weren't measured on a slow phone, and `CatalogBuilder.build` has no cancellation checks, so a stopped worker leaves the build running unattended. Measure; if needed use `setForeground` or split the work, and add `ensureActive()` in the build loop. [M1c PR review]
+- **Automatic migrations now show an Undo snackbar.** Since migrations run on every sync, their "Scryfall card updates" batch reaches `UndoViewModel`, and undoing it is permanent because the checkpoint has moved on (see "Deleted-printing reports are one-shot"). Don't offer Undo in the snackbar for system batches, or roll the checkpoint back on undo. [M1c PR review]
+- **A restore from the recovery screen shows no result.** The gate swaps the recovery screen for the app as soon as the restored collection is published, so "Restored the backup from …" is never seen. Post it to the app-level snackbar host. [M1c PR review]
+- **The collection gate only checks at startup.** `CollectionHealthViewModel` stops watching after the first loaded state. If `reloadAfter` later can't read the store (after a failed restore from Settings), screens keep their last state and every action fails with "couldn't be opened"; the recovery screen never appears. Keep watching, and keep the previous state when nothing was replaced. [M1c PR review]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
@@ -126,8 +158,6 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **SQL property test never restarts the ledger.** `SqlCollectionPropertiesTest` reloads through a fresh `SqlCollectionStore` on the same database, but never builds a second `CollectionLedger` over it to check the log and undo still work after a restart. [M1a Task 11]
 - **`UuidIdGeneratorTest` doesn't check the version nibble or variant bits.** [M1a Task 11]
 
-- **No recovery when `collection.db` fails its invariants on load.** `CollectionLedger.loaded` throws, so one bad row makes the whole collection unreadable. M1b needs a recovery path (offer restore from backup, export the raw data). [M1a PR review]
-
 - **`printings(ids)` chunking isn't really tested.** The JVM test's SQLite allows 32,766 variables, so the 602-id test would pass without chunking. Test the chunker on its own, or on a driver with a 999 limit. [M1b plan review]
 - **`groupByCard`'s tie-break by printing id and `printings(ids)` de-duplicating ids are untested.** [M1b Task 1]
 - **`FakeCatalogStore.printings` scans `ids` linearly.** Convert to a set first; only tests are affected. [M1b Task 1]
@@ -145,6 +175,13 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **No automated test for the Android backup folder, the workers, the schedule or the activity's pickers.** `AndroidBackupFolder`, `CardDataSyncWorker`, `DailyBackupWorker`, `BackgroundWork` and `ActivityFilePicker` are compiled, wired through Koin's `verify()` and checked by hand on the emulator. Add Robolectric or instrumented tests (`work-testing`'s `TestListenableWorkerBuilder`, a fake `DocumentsProvider`). [M1c plan]
 - **Restoring an older schema is untested until a second schema exists.** A restore migrates an old backup by opening it with the schema-aware driver. The first `.sqm` migration must add a restore test that builds a backup from `collectionSqldelight/databases/1.db`. [M1c plan]
 - **Nothing tests a restore that fails inside its transaction.** The tests cover a backup that goes bad before the transaction starts; a failure half-way through the row copy relies on SQLite's rollback. [M1c plan]
+
+- **No test for a dated merge with no catalog installed.** The "no catalog: wait" path in `ApplyScryfallMigrations` is covered only by `aMergeToAPrintingTheCatalogLacksIsRetriedOnceTheCatalogHasIt`, whose fake catalog has no meta. [M1c Task 1]
+- **No test for migrations after a failed refresh.** `SyncCardData` still runs migrations against the installed catalog when the refresh fails; that is intended but untested. [M1c Task 2]
+
+- **No test for a double tap on "Restore" in the confirm dialog,** and no UI test that the Backups buttons are disabled while work runs. [M1c Task 5]
+
+- **The folder-failure test checks a path the real folder never takes.** `aFolderThatCannotBeTakenShowsAMessageInsteadOfCrashing` has the fake throw a raw `SecurityException`, but `AndroidBackupFolder.choose` wraps everything in `BackupError.FolderUnavailable`, so users see a different message from the one asserted. Make the fake wrap failures like the real folder. [M1c PR review]
 
 ## Spec and code alignment
 
@@ -165,11 +202,13 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **§9 doesn't mention Android's own backup.** It is on for `collection.db` only (owner, 2026-11-29), alongside the `.mtgbackup` files. Add it to §9 and to the decision log in §15. [M1c plan]
 - **§4.1 `FilePicker` and the backup location.** Until `:shared:platform` exists (M2), `FilePicker` lives in `:shared:features` and the Storage Access Framework code in `:shared:data`'s `androidMain`. Move them when the module is created, or update §4.4. [M1c plan]
 
+- **Backups can't be reached until the catalog has downloaded.** Settings → Backups sits inside `CatalogGate`, so on a new phone without Android's backup, restoring from a file needs the 80 MB download first, even offline or when mobile data is declined. Offer "Restore a backup" on the catalog gate's screens, or move the route outside it. [M1c PR review]
+- **Some backup errors don't say what to do.** `BackupError.Failed` shows the raw exception text with no next step, and the recovery screen's headline embeds the raw driver message. Give `Failed` an action and move technical detail to a secondary line. [M1c PR review]
+
 ## Build hygiene
 
 - **Coroutine test opt-ins.** `RateLimiterTest` and `ScryfallClientTest` use `testScheduler.timeSource` and `currentTime` without `@OptIn(ExperimentalCoroutinesApi::class)`, which produces compiler warnings. [Task 5]
 - **Android lint warnings** in `androidApp`:
-  - `DataExtractionRules`: `allowBackup` on targetSdk 31+ needs `dataExtractionRules`. Decide what gets backed up; the collection DB will matter in M1.
   - `MissingApplicationIcon`.
 
   [Task 1]

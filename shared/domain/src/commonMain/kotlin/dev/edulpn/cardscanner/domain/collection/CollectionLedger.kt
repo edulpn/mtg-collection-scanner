@@ -2,6 +2,7 @@
 
 package dev.edulpn.cardscanner.domain.collection
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,7 +40,10 @@ class CollectionLedger(
      */
     val committed: SharedFlow<Batch> = _committed.asSharedFlow()
 
-    /** The current state, loading it on first use. */
+    /**
+     * The current state, loading it on first use. Throws [CollectionError.Unreadable] when the stored collection
+     * can't be loaded or breaks the model's rules; nothing is published then, and the next call tries again.
+     */
     suspend fun current(): CollectionState = mutex.withLock { loaded() }
 
     /**
@@ -78,6 +82,36 @@ class CollectionLedger(
     suspend fun history(limit: Int = 200): List<BatchSummary> = store.history(limit)
 
     /**
+     * Runs [replace], which swaps the stored collection for another one (a restore, spec §9), then reads the store
+     * again and publishes what it holds now. No commit or undo runs in between, and it doesn't need the current
+     * collection to be readable.
+     *
+     * The store is read again even when [replace] throws, because a replacement can fail after its data is already
+     * in place. So the published state always matches the store: unchanged if nothing was replaced, the new
+     * collection if it was. [replace]'s failure is then thrown. If the store can't be read afterwards, nothing is
+     * published, and the next access tries again.
+     */
+    suspend fun reloadAfter(replace: suspend () -> Unit): CollectionState = mutex.withLock {
+        withContext(NonCancellable) {
+            var failure: Throwable? = null
+            try {
+                replace()
+            } catch (e: Throwable) {
+                failure = e
+            }
+            val stored = try {
+                read()
+            } catch (e: CollectionError.Unreadable) {
+                if (failure == null) failure = e
+                null
+            }
+            _state.value = stored
+            failure?.let { throw it }
+            checkNotNull(stored)
+        }
+    }
+
+    /**
      * Writes [batch], publishes [next] and announces the batch. All three run even if the caller is cancelled: a write
      * can finish after the caller's scope is gone (a screen closed), and the published state must never fall behind
      * what was saved.
@@ -90,11 +124,16 @@ class CollectionLedger(
         }
     }
 
-    private suspend fun loaded(): CollectionState =
-        _state.value ?: store.load().also { loadedState ->
-            loadedState.checkInvariants()
-            _state.value = loadedState
-        }
+    private suspend fun loaded(): CollectionState = _state.value ?: read().also { _state.value = it }
+
+    /** Loads the store and checks the §6.2 invariants, so one bad row is reported, not half-loaded. */
+    private suspend fun read(): CollectionState = try {
+        store.load().also { it.checkInvariants() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        throw CollectionError.Unreadable(e.message ?: "its data is damaged.")
+    }
 }
 
 private const val UNDO_PREFIX = "Undo: "

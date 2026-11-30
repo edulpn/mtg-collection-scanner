@@ -27,7 +27,7 @@ const val LEGAL_NOTICE =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(catalogStatus: CatalogStatus, onSyncNow: () -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(catalogStatus: CatalogStatus, onSyncNow: () -> Unit, onBack: () -> Unit, onOpenBackups: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -52,6 +52,10 @@ fun SettingsScreen(catalogStatus: CatalogStatus, onSyncNow: () -> Unit, onBack: 
             }
             val syncing = catalogStatus is CatalogStatus.Installing
             Button(onClick = onSyncNow, enabled = !syncing) { Text(if (syncing) "Syncing…" else "Sync now") }
+            HorizontalDivider()
+            Text("Backups", style = MaterialTheme.typography.titleMedium)
+            Text("Save copies of your collection, or restore one.")
+            Button(onClick = onOpenBackups) { Text("Manage backups") }
             HorizontalDivider()
             Text("About", style = MaterialTheme.typography.titleMedium)
             Text(LEGAL_NOTICE, style = MaterialTheme.typography.bodySmall)

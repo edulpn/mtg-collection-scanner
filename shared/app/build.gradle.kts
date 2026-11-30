@@ -30,6 +30,8 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(libs.koin.android)
+            implementation(libs.koin.androidx.workmanager)
+            implementation(libs.androidx.work.runtime)
             implementation(libs.ktor.client.okhttp)
         }
     }

@@ -4,8 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.edulpn.cardscanner.domain.catalog.CatalogMeta
 import dev.edulpn.cardscanner.domain.catalog.CatalogStore
-import dev.edulpn.cardscanner.domain.catalog.RefreshCatalog
 import dev.edulpn.cardscanner.domain.catalog.RefreshOutcome
+import dev.edulpn.cardscanner.domain.sync.SyncCardData
 import dev.edulpn.cardscanner.features.ui.ViewState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,11 +15,12 @@ import kotlinx.coroutines.launch
 
 /**
  * Owns the app-wide catalog state. On creation it shows any installed catalog right away, then
- * checks freshness in the background (spec §7.4).
+ * checks freshness in the background (spec §7.4). Every check also applies Scryfall's card migrations
+ * to the collection (spec §7.3 step 5); the state doesn't wait for them.
  */
 class CatalogViewModel(
     private val catalog: CatalogStore,
-    private val refresh: RefreshCatalog,
+    private val sync: SyncCardData,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<ViewState<CatalogStatus>>(ViewState.Loading)
@@ -48,11 +49,15 @@ class CatalogViewModel(
         job = viewModelScope.launch {
             before()
             if (current == null) _state.value = ViewState.Loading
-            val outcome = refresh(force, allowMetered) { progress ->
-                _state.value = ViewState.Loaded(CatalogStatus.Installing(progress, current))
-            }
-            _state.value = outcome.toState()
-            ((_state.value as? ViewState.Loaded)?.value as? CatalogStatus.Ready)?.let { current = it.meta }
+            sync(
+                force = force,
+                allowMetered = allowMetered,
+                onProgress = { progress -> _state.value = ViewState.Loaded(CatalogStatus.Installing(progress, current)) },
+                onCatalog = { outcome ->
+                    _state.value = outcome.toState()
+                    ((_state.value as? ViewState.Loaded)?.value as? CatalogStatus.Ready)?.let { current = it.meta }
+                },
+            )
         }
     }
 }

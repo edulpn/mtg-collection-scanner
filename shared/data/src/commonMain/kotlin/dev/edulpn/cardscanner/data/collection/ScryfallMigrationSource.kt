@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalTime::class)
+
 package dev.edulpn.cardscanner.data.collection
 
 import dev.edulpn.cardscanner.data.scryfall.MigrationDto
@@ -5,6 +7,8 @@ import dev.edulpn.cardscanner.data.scryfall.ScryfallClient
 import dev.edulpn.cardscanner.domain.catalog.PrintingId
 import dev.edulpn.cardscanner.domain.collection.CardMigration
 import dev.edulpn.cardscanner.domain.collection.CardMigrationSource
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
 
 /**
  * Reads Scryfall's `/migrations`, newest first, until it reaches the last applied one. Then it returns the newer ones,
@@ -40,5 +44,9 @@ private fun MigrationDto.toDomain(): CardMigration? {
     }
     val old = runCatching { PrintingId(oldId) }.getOrNull() ?: return null
     val new = newId?.let { runCatching { PrintingId(it) }.getOrNull() }
-    return CardMigration(id, kind, old, new)
+    return CardMigration(id, kind, old, new, performedAt?.let(::parseDay))
 }
+
+/** Scryfall gives `performed_at` as a day (`2026-11-12`); a full timestamp is accepted too. Null when it is neither. */
+private fun parseDay(text: String): Instant? =
+    runCatching { Instant.parse(if (text.length == 10) "${text}T00:00:00Z" else text) }.getOrNull()

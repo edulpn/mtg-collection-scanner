@@ -24,6 +24,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import dev.edulpn.cardscanner.domain.collection.ContainerId
 import dev.edulpn.cardscanner.features.attention.attentionDestinations
+import dev.edulpn.cardscanner.features.backup.FilePicker
+import dev.edulpn.cardscanner.features.backup.LocalFilePicker
+import dev.edulpn.cardscanner.features.backup.backupDestinations
 import dev.edulpn.cardscanner.features.card.cardDestinations
 import dev.edulpn.cardscanner.features.catalog.CatalogGate
 import dev.edulpn.cardscanner.features.catalog.CatalogStatus
@@ -32,28 +35,43 @@ import dev.edulpn.cardscanner.features.changes.UndoViewModel
 import dev.edulpn.cardscanner.features.changes.changesDestinations
 import dev.edulpn.cardscanner.features.collection.collectionDestinations
 import dev.edulpn.cardscanner.features.deck.deckDestinations
+import dev.edulpn.cardscanner.features.recovery.CollectionGate
+import dev.edulpn.cardscanner.features.recovery.CollectionHealthViewModel
+import dev.edulpn.cardscanner.features.recovery.RecoveryScreen
 import dev.edulpn.cardscanner.features.search.CardSearchScreen
 import dev.edulpn.cardscanner.features.settings.SettingsScreen
 import dev.edulpn.cardscanner.features.ui.LocalSnackbars
 import dev.edulpn.cardscanner.features.ui.ViewState
 import org.koin.compose.viewmodel.koinViewModel
 
+/**
+ * The whole app. [filePicker] is the host's document pickers (spec §4.1): the Android activity provides one over the
+ * Storage Access Framework.
+ */
 @Composable
-fun App() {
+fun App(filePicker: FilePicker) {
     MaterialTheme {
         val snackbars = remember { SnackbarHostState() }
-        CompositionLocalProvider(LocalSnackbars provides snackbars) {
+        CompositionLocalProvider(LocalSnackbars provides snackbars, LocalFilePicker provides filePicker) {
             Box(Modifier.fillMaxSize()) {
-                val catalogViewModel = koinViewModel<CatalogViewModel>()
-                val catalogState by catalogViewModel.state.collectAsStateWithLifecycle()
-                CatalogGate(
-                    state = catalogState,
-                    onDownload = catalogViewModel::downloadNow,
-                    onRetry = catalogViewModel::retry,
-                ) { status ->
-                    AppNavHost(catalogStatus = status, onSyncNow = catalogViewModel::syncNow)
+                val health = koinViewModel<CollectionHealthViewModel>()
+                val healthState by health.state.collectAsStateWithLifecycle()
+                // The collection opens before anything else: no screen, and no catalog check, runs over one that can't.
+                CollectionGate(
+                    state = healthState,
+                    recovery = { error -> RecoveryScreen(error, backupViewModel = koinViewModel(), onRetry = health::retry) },
+                ) {
+                    val catalogViewModel = koinViewModel<CatalogViewModel>()
+                    val catalogState by catalogViewModel.state.collectAsStateWithLifecycle()
+                    CatalogGate(
+                        state = catalogState,
+                        onDownload = catalogViewModel::downloadNow,
+                        onRetry = catalogViewModel::retry,
+                    ) { status ->
+                        AppNavHost(catalogStatus = status, onSyncNow = catalogViewModel::syncNow)
+                    }
+                    UndoSnackbar(viewModel = koinViewModel(), snackbars = snackbars)
                 }
-                UndoSnackbar(viewModel = koinViewModel(), snackbars = snackbars)
                 // Above bottom bars (selection bars, Fill), which are about 80 dp tall.
                 SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp))
             }
@@ -86,6 +104,7 @@ private fun AppNavHost(catalogStatus: CatalogStatus, onSyncNow: () -> Unit) {
         cardDestinations(navController)
         changesDestinations(navController)
         attentionDestinations(navController)
+        backupDestinations(navController)
         composable<SearchRoute> { entry ->
             val route = entry.toRoute<SearchRoute>()
             CardSearchScreen(
@@ -97,7 +116,12 @@ private fun AppNavHost(catalogStatus: CatalogStatus, onSyncNow: () -> Unit) {
             )
         }
         composable<SettingsRoute> {
-            SettingsScreen(catalogStatus = catalogStatus, onSyncNow = onSyncNow, onBack = { navController.popBackStack() })
+            SettingsScreen(
+                catalogStatus = catalogStatus,
+                onSyncNow = onSyncNow,
+                onBack = { navController.popBackStack() },
+                onOpenBackups = { navController.navigate(BackupRoute) },
+            )
         }
     }
 }

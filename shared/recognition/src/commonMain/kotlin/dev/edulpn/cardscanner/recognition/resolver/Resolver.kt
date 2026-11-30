@@ -20,8 +20,9 @@ import dev.edulpn.cardscanner.recognition.clues.NameClue
  * - **Name agreement** is how closely the name bar's text matches the printing's card (1.0 is exact).
  * - **Collector agreement** is 1.0 for the printing the collector line names, **unless the name doesn't pick that
  *   printing's card out**: sets number their cards alphabetically, so one misread digit usually names a neighbour with
- *   a similar name. The name picks a card out when it is the name's best card (a tie doesn't count) and either the
- *   name was read exactly or every other card the name could be scores clearly lower. Otherwise, and for a printing
+ *   a similar name. The name picks a card out when it is the name's best card and either the name was read exactly
+ *   (a tie then counts: cards that share a name, such as Unstable's variants, are told apart only by the collector
+ *   line) or every other card the name could be scores clearly lower. Otherwise, and for a printing
  *   that matches only the set or only the number, it is [Config.partialAgreement]. It is also 1.0 when the name is
  *   read exactly and this is the **only printing that fits** what was read: then there is nothing left for a
  *   collector line to tell apart. Not when the collector line names a printing of another card than the name's:

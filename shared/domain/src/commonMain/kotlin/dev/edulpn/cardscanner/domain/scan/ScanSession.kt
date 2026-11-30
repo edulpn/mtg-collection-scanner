@@ -188,13 +188,15 @@ class ScanSession internal constructor(
      * Undoes the item's batches, newest first. The tray keeps up with each one, so if a later change elsewhere
      * blocks one of them ([CollectionError.UndoConflict]), the item still lists exactly the batches that stand.
      * A batch the user already undid elsewhere (History, the Undo snackbar) is simply dropped from the item, and so
-     * are all of them when the copy itself has been removed since: there is nothing left to take back.
+     * are all of them when the copy itself has been removed since: there is nothing left to take back. A batch undone
+     * and then redone elsewhere is taken back by undoing the redo, the batch that stands.
      */
     private suspend fun undoBatches(item: TrayItem): TrayItem {
         var current = item
         val copyIsGone = item.copyId != null && item.copyId !in ledger.current().copies
         for (batchId in item.batchIds.asReversed()) {
-            if (!copyIsGone && !ledger.wasUndone(batchId)) ledger.undo(batchId)
+            val standing = if (copyIsGone) null else ledger.standingBatch(batchId)
+            if (standing != null) ledger.undo(standing)
             current = replace(current.copy(batchIds = current.batchIds - batchId))
         }
         return replace(current.copy(status = TrayStatus.NEEDS_REVIEW, copyId = null, containerId = null))

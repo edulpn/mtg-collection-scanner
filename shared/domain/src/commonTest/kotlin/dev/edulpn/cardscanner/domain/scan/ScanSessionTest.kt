@@ -379,6 +379,33 @@ class ScanSessionTest {
     }
 
     @Test
+    fun aScanUndoneAndRedoneElsewhereIsTakenOutByUndo() = runTest {
+        val session = start(ContainerId.UNSORTED, ScanIntent.NEW_CARDS)
+        val item = session.add(sure(sol))
+        val undone = ledger.undo(item.batchIds.single())
+        ledger.undo(undone.id)
+        assertEquals(1, copies().size)
+
+        session.undo(item.id)
+
+        assertTrue(copies().isEmpty())
+        assertTrue(session.state.value.items.isEmpty())
+    }
+
+    @Test
+    fun aScanUndoneAndRedoneElsewhereIsReplacedWhenAnotherCardIsChosen() = runTest {
+        val session = start(ContainerId.UNSORTED, ScanIntent.NEW_CARDS)
+        val item = session.add(sure(sol))
+        val undone = ledger.undo(item.batchIds.single())
+        ledger.undo(undone.id)
+
+        session.choose(item.id, bolt)
+
+        assertEquals(listOf(bolt.id), copies().values.map { it.printingId })
+        assertEquals(bolt.id, session.state.value.items.single().printing?.id)
+    }
+
+    @Test
     fun aCardRemovedFromAnotherScreenCanStillBeClearedOrCorrected() = runTest {
         val session = start(ContainerId.UNSORTED, ScanIntent.NEW_CARDS)
         val cleared = session.add(sure(sol))

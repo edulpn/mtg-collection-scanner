@@ -81,8 +81,22 @@ class CollectionLedger(
 
     suspend fun history(limit: Int = 200): List<BatchSummary> = store.history(limit)
 
-    /** True when a later batch has undone [batchId], from wherever: History, the Undo snackbar or a scan tray. */
-    suspend fun wasUndone(batchId: BatchId): Boolean = store.batch(batchId)?.undoneByBatchId != null
+    /**
+     * The batch to undo to take [batchId]'s change back out, or null when the change is already out. An undo can be
+     * undone too (History redoes it), so this follows the chain: [batchId], the batch that undid it, the batch that
+     * undid that, and so on. With an even number of undos (none, two, ...) the change stands and the last batch of the
+     * chain is returned: [batchId] itself when it was never undone. With an odd number it is undone and the result
+     * is null.
+     */
+    suspend fun standingBatch(batchId: BatchId): BatchId? {
+        var last = batchId
+        var undos = 0
+        while (true) {
+            last = store.batch(last)?.undoneByBatchId ?: break
+            undos++
+        }
+        return if (undos % 2 == 0) last else null
+    }
 
     /**
      * Runs [replace], which swaps the stored collection for another one (a restore, spec §9), then reads the store

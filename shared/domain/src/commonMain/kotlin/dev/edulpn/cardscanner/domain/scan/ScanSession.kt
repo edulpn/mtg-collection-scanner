@@ -14,11 +14,13 @@ import dev.edulpn.cardscanner.domain.collection.EditCopy
 import dev.edulpn.cardscanner.domain.collection.IdGenerator
 import dev.edulpn.cardscanner.domain.collection.requireFinish
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** Starts scan sessions (spec §6.4): every session has a target container and an intent. */
 class StartScanSession(
@@ -85,9 +87,13 @@ class ScanSession internal constructor(
             finish = guess?.defaultFinish(),
             language = reading.language ?: guess?.language,
         )
-        val item = if (reading.autoAccept && guess != null) commitOrKeepForReview(scanned, guess) else scanned
-        _state.value = _state.value.copy(items = listOf(item) + _state.value.items)
-        item
+        // Not cancellable: once the commit is saved, the tray must record it, or the copy would be in the collection
+        // with no item to show it, and scanning the card again would count it twice.
+        withContext(NonCancellable) {
+            val item = if (reading.autoAccept && guess != null) commitOrKeepForReview(scanned, guess) else scanned
+            _state.value = _state.value.copy(items = listOf(item) + _state.value.items)
+            item
+        }
     }
 
     /**
@@ -100,19 +106,23 @@ class ScanSession internal constructor(
         val item = item(itemId)
         // A scan undone, or its card removed, from another screen: the tray lets go of it and commits afresh.
         val copyIsGone = item.status.isCommitted && item.copyId != null && item.copyId !in ledger.current().copies
-        val updated = when {
-            !item.status.isCommitted -> commit(item, printing)
-            !copyIsGone && item.printing?.id == printing.id -> item
-            !copyIsGone && item.isOwnCopyOf(printing) -> {
-                val finish = item.finish?.takeIf { it in printing.finishes } ?: printing.defaultFinish()
-                val batch = editCopy(item.copyId!!, printing) { it.copy(printingId = printing.id, finish = finish) }
-                item.copy(printing = printing, finish = finish, batchIds = item.batchIds + listOfNotNull(batch?.id))
-            }
-            else -> {
-                val undone = undoBatches(item)
-                // A copy "Already logged" found brought its own finish and language; they aren't the new card's.
-                val foundCopy = item.status == TrayStatus.MOVED || item.status == TrayStatus.ALREADY_THERE
-                commit(if (foundCopy) undone.copy(finish = null, language = item.reading.language) else undone, printing)
+        // Not cancellable, as in add: a commit that was saved is always recorded in the tray.
+        val updated = withContext(NonCancellable) {
+            when {
+                !item.status.isCommitted -> commit(item, printing)
+                !copyIsGone && item.printing?.id == printing.id -> item
+                !copyIsGone && item.isOwnCopyOf(printing) -> {
+                    val finish = item.finish?.takeIf { it in printing.finishes } ?: printing.defaultFinish()
+                    val batch = editCopy(item.copyId!!, printing) { it.copy(printingId = printing.id, finish = finish) }
+                    item.copy(printing = printing, finish = finish, batchIds = item.batchIds + listOfNotNull(batch?.id))
+                }
+                else -> {
+                    val undone = undoBatches(item)
+                    // A copy "Already logged" found brought its own finish and language; they aren't the new card's.
+                    val foundCopy = item.status == TrayStatus.MOVED || item.status == TrayStatus.ALREADY_THERE
+                    commit(if (foundCopy) undone.copy(finish = null, language = item.reading.language) else undone, printing)
+                }
+
             }
         }
         replace(updated)
@@ -149,8 +159,11 @@ class ScanSession internal constructor(
      */
     suspend fun answerOffList(choice: OffListChoice) = mutex.withLock {
         _state.value = _state.value.copy(offListChoice = choice)
-        _state.value.items.filter { it.status == TrayStatus.NOT_ON_LIST }.asReversed().forEach { waiting ->
-            replace(commitOrKeepForReview(waiting, waiting.printing!!))
+        // Not cancellable, as in add: a commit that was saved is always recorded in the tray.
+        withContext(NonCancellable) {
+            _state.value.items.filter { it.status == TrayStatus.NOT_ON_LIST }.asReversed().forEach { waiting ->
+                replace(commitOrKeepForReview(waiting, waiting.printing!!))
+            }
         }
     }
 

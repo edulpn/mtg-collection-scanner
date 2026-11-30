@@ -27,8 +27,11 @@ import dev.edulpn.cardscanner.testing.aDeck
 import dev.edulpn.cardscanner.testing.aFolder
 import dev.edulpn.cardscanner.testing.aPrinting
 import dev.edulpn.cardscanner.testing.aSlot
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -441,6 +444,31 @@ class ScanSessionTest {
 
         assertEquals(binder.id, copies().getValue(CopyId("copy-1")).containerId)
         assertTrue(session.state.value.items.isEmpty())
+    }
+
+    @Test
+    fun aScanCancelledAfterItsCommitStillReachesTheTray() = runTest {
+        seed(ContainerCreated(binder), ContainerCreated(deck), CopyAdded(aCopy(1, printing = solOld, containerId = binder.id)))
+        val gate = CompletableDeferred<Unit>()
+        val slowCatalog = object : CatalogStore by catalog {
+            override suspend fun printing(id: PrintingId): Printing? {
+                gate.await()
+                return catalog.printing(id)
+            }
+        }
+        val session = StartScanSession(ledger, slowCatalog, CommitScan(ledger, clock, ids), EditCopy(ledger), SequentialIds("item"))(deck.id, ScanIntent.ALREADY_LOGGED)
+
+        val scan = launch { session.add(sure(sol)) }
+        runCurrent()
+        scan.cancel()
+        gate.complete(Unit)
+        scan.join()
+
+        val item = session.state.value.items.single()
+        assertEquals(TrayStatus.MOVED, item.status)
+        assertEquals(1, item.batchIds.size)
+        assertEquals(1, copies().size)
+        assertEquals(deck.id, copies().getValue(CopyId("copy-1")).containerId)
     }
 
     @Test

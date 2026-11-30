@@ -4,6 +4,8 @@ import android.content.Context
 import dev.edulpn.cardscanner.app.AppConfig
 import dev.edulpn.cardscanner.app.androidPlatformModule
 import dev.edulpn.cardscanner.app.appModules
+import dev.edulpn.cardscanner.domain.catalog.OracleId
+import dev.edulpn.cardscanner.domain.collection.ContainerId
 import io.ktor.client.HttpClientConfig
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonConfiguration
@@ -33,6 +35,7 @@ class KoinModulesVerificationTest {
                 StateFlow::class,                    // CatalogDatabaseHolder.version, passed explicitly
                 TimeSource.WithComparableMarks::class, // RateLimiter's default argument
                 HttpClientConfig::class,             // built inside scryfallHttpClient()
+                ContainerId::class, OracleId::class, // navigation arguments, passed with parametersOf
                 JsonConfiguration::class, SerializersModule::class, // built inside scryfallJson()
             ),
         )

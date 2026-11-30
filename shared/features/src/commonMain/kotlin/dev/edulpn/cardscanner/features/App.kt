@@ -1,43 +1,99 @@
 package dev.edulpn.cardscanner.features
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import dev.edulpn.cardscanner.domain.collection.ContainerId
+import dev.edulpn.cardscanner.features.attention.attentionDestinations
+import dev.edulpn.cardscanner.features.card.cardDestinations
 import dev.edulpn.cardscanner.features.catalog.CatalogGate
 import dev.edulpn.cardscanner.features.catalog.CatalogStatus
 import dev.edulpn.cardscanner.features.catalog.CatalogViewModel
+import dev.edulpn.cardscanner.features.changes.UndoViewModel
+import dev.edulpn.cardscanner.features.changes.changesDestinations
+import dev.edulpn.cardscanner.features.collection.collectionDestinations
+import dev.edulpn.cardscanner.features.deck.deckDestinations
 import dev.edulpn.cardscanner.features.search.CardSearchScreen
 import dev.edulpn.cardscanner.features.settings.SettingsScreen
+import dev.edulpn.cardscanner.features.ui.LocalSnackbars
+import dev.edulpn.cardscanner.features.ui.ViewState
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun App() {
     MaterialTheme {
-        val catalogViewModel = koinViewModel<CatalogViewModel>()
-        val catalogState by catalogViewModel.state.collectAsStateWithLifecycle()
-        CatalogGate(
-            state = catalogState,
-            onDownload = catalogViewModel::downloadNow,
-            onRetry = catalogViewModel::retry,
-        ) { status ->
-            AppNavHost(catalogStatus = status, onSyncNow = catalogViewModel::syncNow)
+        val snackbars = remember { SnackbarHostState() }
+        CompositionLocalProvider(LocalSnackbars provides snackbars) {
+            Box(Modifier.fillMaxSize()) {
+                val catalogViewModel = koinViewModel<CatalogViewModel>()
+                val catalogState by catalogViewModel.state.collectAsStateWithLifecycle()
+                CatalogGate(
+                    state = catalogState,
+                    onDownload = catalogViewModel::downloadNow,
+                    onRetry = catalogViewModel::retry,
+                ) { status ->
+                    AppNavHost(catalogStatus = status, onSyncNow = catalogViewModel::syncNow)
+                }
+                UndoSnackbar(viewModel = koinViewModel(), snackbars = snackbars)
+                // Above bottom bars (selection bars, Fill), which are about 80 dp tall.
+                SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp))
+            }
         }
+    }
+}
+
+/** Shows each change with Undo (spec §6.6). Choosing Undo undoes that batch; anything else dismisses it. */
+@Composable
+private fun UndoSnackbar(viewModel: UndoViewModel, snackbars: SnackbarHostState) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val snack = (state as? ViewState.Loaded)?.value ?: return
+    LaunchedEffect(snack) {
+        val batchId = snack.batchId
+        val result = snackbars.showSnackbar(
+            message = snack.text,
+            actionLabel = if (batchId != null) "Undo" else null,
+            duration = SnackbarDuration.Short,
+        )
+        if (result == SnackbarResult.ActionPerformed && batchId != null) viewModel.undo(batchId) else viewModel.dismissed(snack)
     }
 }
 
 @Composable
 private fun AppNavHost(catalogStatus: CatalogStatus, onSyncNow: () -> Unit) {
     val navController = rememberNavController()
-    NavHost(navController = navController, startDestination = SearchRoute()) {
-        composable<SearchRoute> {
+    NavHost(navController = navController, startDestination = ContainerRoute(ContainerId.UNSORTED.value)) {
+        collectionDestinations(navController)
+        deckDestinations(navController)
+        cardDestinations(navController)
+        changesDestinations(navController)
+        attentionDestinations(navController)
+        composable<SearchRoute> { entry ->
+            val route = entry.toRoute<SearchRoute>()
             CardSearchScreen(
                 viewModel = koinViewModel(),
                 catalogStatus = catalogStatus,
                 onOpenSettings = { navController.navigate(SettingsRoute) },
+                onOpenCard = { navController.navigate(CardRoute(it.value, route.contextContainerId)) },
+                onBack = { navController.popBackStack() },
             )
         }
         composable<SettingsRoute> {

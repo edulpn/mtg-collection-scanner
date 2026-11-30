@@ -30,3 +30,7 @@ data object HistoryRoute
 
 @Serializable
 data object NeedsAttentionRoute
+
+/** Settings → Backups: the backup folder, backing up and restoring (spec §9). */
+@Serializable
+data object BackupRoute

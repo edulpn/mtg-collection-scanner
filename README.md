@@ -21,7 +21,7 @@ Portions of the materials used are property of Wizards of the Coast. ©Wizards o
 
 ## Building
 
-Requirements: JDK 21 (`JAVA_HOME` set) and the Android SDK with platform 37. Xcode is only needed for iOS targets.
+Requirements: any JDK 17 or newer to launch Gradle (`JAVA_HOME` set) and the Android SDK with platform 37. The build itself runs on Temurin 21, which Gradle downloads if it is missing. Xcode is only needed for iOS targets.
 
 ```bash
 ./gradlew jvmTest                      # all shared unit tests, fast

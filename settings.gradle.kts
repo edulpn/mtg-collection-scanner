@@ -6,6 +6,11 @@ pluginManagement {
     }
 }
 
+plugins {
+    // Resolves the download for the JDK pinned in gradle/gradle-daemon-jvm.properties.
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
     repositories {

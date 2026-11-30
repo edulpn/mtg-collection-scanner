@@ -69,6 +69,12 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **A double tap on Back can pop the start destination** and leave a blank screen. Guard each `onBack` with `navController.previousBackStackEntry != null`. [M1b Task 7]
 - **A change committed while the Undo snackbar shows replaces it,** so the earlier change's Undo is only in History. After a rotation the retained snackbar shows again for its full duration. [M1b Task 7]
 - **Screen messages and the Undo snackbar share one host** and queue behind each other for up to 4 seconds. [M1b Task 7]
+- **Screens keep old card data after a catalog update.** `ContainerViewModel`, `NeedsAttentionViewModel` and `CardViewModel` re-read the catalog only when the collection changes, so after an update swaps in, the home's needs-attention banner and card names stay old until the next change or a restart. Also observe the catalog's version (`CatalogDatabaseHolder.version`, through a port). [M1b PR review]
+- **A card can't be added to a deck's commander zone or sideboard.** Card detail always adds to Main, and `ManageSlots.setZone` has no UI, so a Commander deck gets a commander only by moving a copy in from elsewhere. Add a zone picker on add, or a "change zone" action on deck entries. [M1b PR review]
+- **Rotating the screen resets unsaved input.** Card detail's count, finish and condition, the dialogs' text and the move sheet use `remember`; on the emulator a count of 3 went back to 1. Use `rememberSaveable`. [M1b PR review]
+- **A screen message can show twice.** Leaving a screen while its message shows cancels `ScreenMessage` before `onShown()`, so the message appears again on return or after a rotation. Clear the message before showing it. [M1b PR review]
+- **A double tap on a row opens its screen twice** (`CollectionDestinations.kt`, `DeckDestinations.kt`). One guard can cover this, the double Back and the double Fill above. [M1b PR review]
+- **Changing a copy's printing keeps its old language** (`CardViewModel`). Set `language` from the new printing. [M1b PR review]
 
 ## Test coverage gaps
 
@@ -121,6 +127,7 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Nothing tests the `parametersOf` arity or types of the ViewModel definitions.** `verify()` checks constructors only, so a destination passing the wrong parameters would crash on navigation. Add a test that resolves each ViewModel with its parameters. [M1b Task 7]
 - **The UI tests skip some of the flows they are named for.** Fill missing starts on its own screen, so the deck menu's "Fill missing" item is never clicked; the Return test doesn't check what the screen shows afterwards; Move and Return from a deck's selection bar, and Undo from the snackbar, have no UI test. [M1b Task 8]
 - **UI tests never clear their ViewModels,** so each one's `viewModelScope` collectors stay alive until the test worker exits. Clear the `ViewModelStore` when a test ends. [M1b Task 8]
+- **The Compose UI tests wait with the default 1-second timeout** (`MoveAndReturnUiTest`, `DeckFillAndDismantleUiTest`). They pass on CI's Linux runner, but a cold runner could make them flaky. Give the waits explicit timeouts. [M1b PR review]
 - **Every `:shared:features` JVM test now has a real `Dispatchers.Main`** (from `kotlinx-coroutines-swing`, which the UI tests need), so a ViewModel test that forgets `setMain` no longer fails fast. [M1b Task 8]
 
 ## Spec and code alignment
@@ -152,9 +159,9 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **`RemoveCopies` takes an unused `ids` parameter.** [M1a Task 5]
 
 - **`ManageContainers.moveInto` labels every batch "Move folder"**, decks included. [M1a Task 7]
-- **CI runs the Compose UI tests on `ubuntu-latest` without a display.** They pass headless on macOS; on Linux the Skiko native libraries (libGL, fontconfig) are unverified. If a run fails there, add `xvfb-run` or install `libgl1`. [M1b Task 8]
 - **`CardImage` hands Coil a null model when a printing has no image URL,** so the image loader still runs a (network-free) request. Skip `AsyncImage` when the URL is null. [M1b Task 8]
 - **`AppModules.kt`'s new imports are not in alphabetical order.** [M1b Task 7]
+- **The pinned JDK's download isn't checksummed or refreshed.** `gradle/gradle-daemon-jvm.properties` points at one fixed Temurin 21 build, fetched without a checksum on machines that lack Temurin 21, and Dependabot doesn't update it. Re-run `./gradlew updateDaemonJvm` now and then, and consider `org.gradle.java.installations.auto-download=false` on CI so a mismatch fails instead of downloading. [M1b PR review]
 
 ## Repository settings (owner action)
 

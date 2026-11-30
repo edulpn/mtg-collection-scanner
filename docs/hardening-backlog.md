@@ -102,6 +102,9 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Cancelling a restore can crash on an I/O error.** `BackupViewModel.cancelRestore` launches `restoreBackup.cancel(backup)` without a try/catch, so an error from `archive.discard` would escape. Catch and ignore non-cancellation exceptions. [M1c Task 5]
 - **Taking a folder shows "Checking…".** `folderPicked` uses `Work.READING_BACKUP`. [M1c Task 5]
 
+- **`AndroidBackupFolder.copyIn` can leak a stream.** The document's input stream opens before `createDirectories(directory)`; if that throws, the stream is never closed. Create the directory first. [M1c Task 6]
+- **`DailyBackupWorker` retries only on `BackupError`.** `CreateBackup.toFolder` wraps everything else, except `folder.name()` (see the `[M1c Task 3]` entry); anything that escapes ends the run with no retry. [M1c Task 6]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]

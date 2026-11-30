@@ -1,5 +1,6 @@
 package dev.edulpn.cardscanner.recognition.resolver
 
+import dev.edulpn.cardscanner.domain.catalog.CardName
 import dev.edulpn.cardscanner.domain.catalog.CollectorNumber
 import dev.edulpn.cardscanner.domain.catalog.IllustrationId
 import dev.edulpn.cardscanner.domain.catalog.Language
@@ -128,13 +129,62 @@ class ResolverTest {
     }
 
     @Test
-    fun theCollectorLinesCardMayBeSecondByNameWithinTheMargin() = runTest {
-        // Two cards fit the name almost equally; the collector line is what tells them apart.
+    fun aCollectorLinesCardThatIsOnlySecondByNameIsNotAccepted() = runTest {
+        // Two cards fit the name almost equally; a number one digit off could name either, so the line can't pick one.
         val name = nameClue(FixtureCatalog.creativity to 0.93, FixtureCatalog.conviction to 0.9)
 
         val reading = resolver.resolve(Clues(name = name, collector = collectorClue("cmm", "237")))
 
-        assertEquals(FixtureCatalog.conviction, reading.best?.printing)
+        assertFalse(reading.autoAccept)
+        val offered = reading.candidates.map { it.printing }
+        assertTrue(FixtureCatalog.creativity in offered)
+        assertTrue(FixtureCatalog.conviction in offered)
+    }
+
+    private val ikoria = aPrinting(70, name = "Invasion of Ikoria", oracle = 70, setCode = "mom", collectorNumber = "190", releasedAt = "2023-04-21")
+    private val ixalan = aPrinting(71, name = "Invasion of Ixalan", oracle = 71, setCode = "mom", collectorNumber = "191", releasedAt = "2023-04-21")
+    private val neighbours = listOf(ikoria, ixalan)
+
+    @Test
+    fun aNameThatFitsTwoCardsEquallyDoesNotAcceptTheOneTheCollectorLineNames() = runTest {
+        // Glare left only "Invasion of I"; the number, misread, names Ixalan's printing.
+        val names = neighbours.map { CardName(it.oracleId, it.name) }
+        val resolver = Resolver(FakeCatalogStore(printings = neighbours, names = names))
+        val name = NameClueReader(TrigramNameMatcher(names)).read(TextReading("Invasion of I", 0.9))
+        val collector = CollectorLineParser(setOf(SetCode.of("mom"))).parse("U 0191\nMOM • EN", 0.9)
+
+        val reading = resolver.resolve(Clues(name = name, collector = collector))
+
+        assertFalse(reading.autoAccept)
+        assertEquals(setOf(ikoria, ixalan), reading.candidates.map { it.printing }.toSet())
+    }
+
+    @Test
+    fun aTieByNameIsNotBrokenByTheCollectorLine() = runTest {
+        val name = nameClue(ikoria to 0.722, ixalan to 0.722)
+
+        val reading = Resolver(FakeCatalogStore(printings = neighbours)).resolve(Clues(name = name, collector = collectorClue("mom", "191")))
+
+        assertFalse(reading.autoAccept)
+        assertEquals(setOf(ikoria, ixalan), reading.candidates.map { it.printing }.toSet())
+    }
+
+    @Test
+    fun anExactNameIsNotOverruledByANeighbourWithinTheMargin() = runTest {
+        val name = nameClue(ikoria to 1.0, ixalan to 0.985)
+
+        val reading = Resolver(FakeCatalogStore(printings = neighbours)).resolve(Clues(name = name, collector = collectorClue("mom", "191")))
+
+        assertFalse(reading.autoAccept)
+    }
+
+    @Test
+    fun anExactNameAndTheCollectorLineNamingItIsStillAccepted() = runTest {
+        val name = nameClue(ikoria to 1.0, ixalan to 0.985)
+
+        val reading = Resolver(FakeCatalogStore(printings = neighbours)).resolve(Clues(name = name, collector = collectorClue("mom", "190")))
+
+        assertEquals(ikoria, reading.best?.printing)
         assertTrue(reading.autoAccept)
     }
 

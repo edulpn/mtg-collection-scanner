@@ -18,14 +18,16 @@ import dev.edulpn.cardscanner.recognition.clues.NameClue
  * `score = nameWeight × name agreement + collectorWeight × collector agreement`
  *
  * - **Name agreement** is how closely the name bar's text matches the printing's card (1.0 is exact).
- * - **Collector agreement** is 1.0 for the printing the collector line names, **unless the name points at another
- *   card**: sets number their cards alphabetically, so one misread digit usually names a neighbour with a similar
- *   name. Then, and for a printing that matches only the set or only the number, it is
- *   [Config.partialAgreement]. It is also 1.0 when the name is read exactly and this is the **only printing that
- *   fits** what was read: then there is nothing left for a collector line to tell apart.
+ * - **Collector agreement** is 1.0 for the printing the collector line names, **unless the name doesn't pick that
+ *   printing's card out**: sets number their cards alphabetically, so one misread digit usually names a neighbour with
+ *   a similar name. The name picks a card out when it is the name's best card (a tie doesn't count) and either the
+ *   name was read exactly or every other card the name could be scores clearly lower. Otherwise, and for a printing
+ *   that matches only the set or only the number, it is [Config.partialAgreement]. It is also 1.0 when the name is
+ *   read exactly and this is the **only printing that fits** what was read: then there is nothing left for a
+ *   collector line to tell apart.
  *
- * So a card is accepted without asking in two cases: the collector line names a printing of the card the name fits
- * best, or the name is exact and only one printing fits. A name alone can't choose between a card's printings, and a
+ * So a card is accepted without asking in two cases: the collector line names a printing of the card the name picks
+ * out, or the name is exact and only one printing fits. A name alone can't choose between a card's printings, and a
  * collector line alone may be one misread digit away from another card; both go to review with the best guesses
  * first.
  */
@@ -41,7 +43,7 @@ class Resolver(
         /**
          * The collector agreement of a printing the collector line only half supports: it is in the set that was
          * read but not at the number, it has the number but no set was read, or the line names it while the name
-         * points at another card.
+         * doesn't pick its card out from another.
          */
         val partialAgreement: Double = 0.5,
         /**
@@ -80,14 +82,20 @@ class Resolver(
         if (pool.isEmpty()) return ScanReading(emptyList(), 0.0, collector?.language, autoAccept = false)
 
         val onlyFit = onlyPrintingThatFits(name, collector, printingsByCard)
-        // The name's best card is another one than the collector line names: one of the two was misread.
-        val namedIsContradicted = named != null && name != null &&
-            (nameScores[named.oracleId] ?: 0.0) < name.candidates.first().score - config.nameMargin
+        // The collector line's printing only counts as confirmed when the name picks its card out: it is the name's best
+        // card, and either the name was read exactly or every other card the name could be trails clearly. Otherwise a
+        // number one digit off could be naming a neighbour the name fits just as well.
+        val namePicksNamedOut = named == null || name == null || run {
+            val top = nameScores.values.maxOrNull() ?: 0.0
+            val namedScore = nameScores[named.oracleId] ?: 0.0
+            namedScore == top && (top >= config.exactName ||
+                nameScores.all { (card, score) -> card == named.oracleId || score < top - config.nameMargin })
+        }
         val weightSum = config.nameWeight + config.collectorWeight
         val ranked = pool.values.map { printing ->
             val collectorAgreement = when {
                 printing.id == onlyFit -> 1.0
-                printing.id == named?.id -> if (namedIsContradicted) config.partialAgreement else 1.0
+                printing.id == named?.id -> if (namePicksNamedOut) 1.0 else config.partialAgreement
                 collector?.setCode != null && printing.setCode == collector.setCode -> config.partialAgreement
                 collector?.setCode == null && collector?.collectorNumber != null &&
                     printing.collectorNumber == collector.collectorNumber -> config.partialAgreement

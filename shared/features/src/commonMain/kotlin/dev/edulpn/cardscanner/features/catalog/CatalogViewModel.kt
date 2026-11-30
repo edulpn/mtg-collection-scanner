@@ -16,7 +16,8 @@ import kotlinx.coroutines.launch
 /**
  * Owns the app-wide catalog state. On creation it shows any installed catalog right away, then
  * checks freshness in the background (spec §7.4). Every check also applies Scryfall's card migrations
- * to the collection (spec §7.3 step 5); the state doesn't wait for them.
+ * to the collection (spec §7.3 step 5), then fetches localized printings (at most 50 a run); the state doesn't
+ * wait for either.
  */
 class CatalogViewModel(
     private val catalog: CatalogStore,

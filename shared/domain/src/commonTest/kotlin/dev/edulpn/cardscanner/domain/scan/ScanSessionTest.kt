@@ -417,6 +417,51 @@ class ScanSessionTest {
     }
 
     @Test
+    fun aCardUndoneFromAnotherScreenIsCommittedAfreshWhenAnotherPrintingIsChosen() = runTest {
+        val session = start(ContainerId.UNSORTED, ScanIntent.NEW_CARDS)
+        val item = session.add(sure(sol))
+        ledger.undo(item.batchIds.single())
+        assertTrue(copies().isEmpty())
+
+        val now = session.choose(item.id, solOld)
+
+        assertEquals(TrayStatus.ADDED, now.status)
+        assertEquals(solOld, now.printing)
+        assertEquals(1, now.batchIds.size)
+        assertEquals(solOld.id, copies().getValue(now.copyId!!).printingId)
+        assertEquals(1, copies().size)
+    }
+
+    @Test
+    fun aCardRemovedFromAnotherScreenIsCommittedAfreshWhenAnotherPrintingIsChosen() = runTest {
+        val session = start(ContainerId.UNSORTED, ScanIntent.NEW_CARDS)
+        val item = session.add(sure(sol))
+        RemoveCopies(ledger, ids)(listOf(item.copyId!!))
+        assertTrue(copies().isEmpty())
+
+        val now = session.choose(item.id, solOld)
+
+        assertEquals(TrayStatus.ADDED, now.status)
+        assertEquals(1, now.batchIds.size)
+        assertEquals(solOld.id, copies().getValue(now.copyId!!).printingId)
+        assertEquals(1, copies().size)
+    }
+
+    @Test
+    fun aCardUndoneFromAnotherScreenIsCommittedAfreshWhenTheSamePrintingIsChosen() = runTest {
+        val session = start(ContainerId.UNSORTED, ScanIntent.NEW_CARDS)
+        val item = session.add(sure(sol))
+        ledger.undo(item.batchIds.single())
+
+        val now = session.choose(item.id, sol)
+
+        assertEquals(TrayStatus.ADDED, now.status)
+        assertEquals(1, now.batchIds.size)
+        assertEquals(sol.id, copies().getValue(now.copyId!!).printingId)
+        assertEquals(1, copies().size)
+    }
+
+    @Test
     fun anItemTheTrayCanNoLongerUndoCanBeForgotten() = runTest {
         seed(ContainerCreated(binder))
         val session = start(ContainerId.UNSORTED, ScanIntent.NEW_CARDS)

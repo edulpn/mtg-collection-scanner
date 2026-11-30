@@ -98,10 +98,12 @@ class ScanSession internal constructor(
      */
     suspend fun choose(itemId: TrayItemId, printing: Printing): TrayItem = mutex.withLock {
         val item = item(itemId)
+        // A scan undone, or its card removed, from another screen: the tray lets go of it and commits afresh.
+        val copyIsGone = item.status.isCommitted && item.copyId != null && item.copyId !in ledger.current().copies
         val updated = when {
             !item.status.isCommitted -> commit(item, printing)
-            item.printing?.id == printing.id -> item
-            item.isOwnCopyOf(printing) -> {
+            !copyIsGone && item.printing?.id == printing.id -> item
+            !copyIsGone && item.isOwnCopyOf(printing) -> {
                 val finish = item.finish?.takeIf { it in printing.finishes } ?: printing.defaultFinish()
                 val batch = editCopy(item.copyId!!, printing) { it.copy(printingId = printing.id, finish = finish) }
                 item.copy(printing = printing, finish = finish, batchIds = item.batchIds + listOfNotNull(batch?.id))

@@ -7,7 +7,6 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Stale search cache after a schema-mismatch reset.** `CatalogDatabaseHolder` deletes the current catalog when its `schema_version` is missing or wrong, but doesn't bump `version`. `DefaultCardSearchRepository` keys its matcher cache on `version`, so it can keep serving names from the deleted catalog until the next swap. Fix: bump `version` on that reset too, and add a test. [Task 7 review]
 - **Candidate sidecar cleanup assumes a clean close.** `swapIn` deletes the candidate's `-wal`/`-shm`/`-journal` files before the atomic move. That's safe only if the builder closed the driver cleanly, which checkpoints the WAL. Consider an explicit `PRAGMA wal_checkpoint(TRUNCATE)` or `journal_mode=DELETE` on the candidate, plus a test. [Task 7 review]
 
-
 - **Art Series over-fetch is a heuristic.** Search fetches `limit * 2` matches and sorts Art Series last. If more than `limit` Art Series matches outscore every real card, real cards can still drop out of the results. Fix properly by letting the matcher skip or penalise Art Series oracle IDs, so the limit counts real cards only. [PR #1 review]
 
 - **Deleted-printing reports are one-shot, and migration batches can be undone.** `ApplyScryfallMigrations` reports copies on printings Scryfall deleted only once, then moves its checkpoint on. A user can also undo the "Scryfall card updates" batch, and nothing re-applies it. In M1b:

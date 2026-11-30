@@ -76,14 +76,17 @@ class CollectorLineParser(knownSetCodes: Set<SetCode>) {
         pairs.firstOrNull { (first, _) -> fuzzySet(first.text, mayLookLikeANumber = true) != null }
             ?.let { (first, second) -> return SetAndLanguage(first, fuzzySet(first.text, mayLookLikeANumber = true), second) }
         val languageToken = tokens.firstOrNull { it.text in PRINTED_LANGUAGES }
-        if (languageToken == null) {
+        if (languageToken == null && tokens.none { it.text in known }) {
             // The dot between them was lost and the two were read as one word: "DOMEN". Only when no language
-            // stands by itself, or an artist's name would do: "Allen" is the set ALL followed by EN.
+            // stands by itself and no set code does either, or an artist's name would do: "Allen" is the set ALL
+            // followed by EN.
             tokens.firstOrNull { it.text.length > 2 && it.text.takeLast(2) in PRINTED_LANGUAGES && it.text.dropLast(2) in known }
                 ?.let { return SetAndLanguage(it, it.text.dropLast(2), it) }
         }
 
-        val setToken = tokens.firstOrNull { it.text in known } ?: tokens.firstOrNull { it !== languageToken && fuzzySet(it.text) != null }
+        // What follows the language on its own line is the artist's name, never the set.
+        val candidates = tokens.filterNot { languageToken != null && it.line == languageToken.line && it.position > languageToken.position }
+        val setToken = candidates.firstOrNull { it.text in known } ?: candidates.firstOrNull { it !== languageToken && fuzzySet(it.text) != null }
         return SetAndLanguage(setToken, setToken?.let { if (it.text in known) it.text else fuzzySet(it.text) }, languageToken)
     }
 

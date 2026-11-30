@@ -89,6 +89,24 @@ class CollectorLineParserTest {
     }
 
     @Test
+    fun aSetCodeStandingAloneBeatsAnArtistNameThatLooksGlued() {
+        // "ALLEN" would be ALL + EN and "RAVEN" RAV + EN, but MOM is a known set code by itself.
+        assertEquals(clue("mom", null, null, null), parser.parse("MOM ✎ Allen Williams"))
+        assertEquals(clue("mom", null, null, null), parser.parse("MOM • FN ✎ Allen Williams"))
+        assertEquals(clue("mom", null, null, null), parser.parse("MOM ✎ Raven Mimura"))
+    }
+
+    @Test
+    fun nothingAfterTheLanguageOnItsLineIsTakenForTheSet() {
+        val withEve = CollectorLineParser(listOf("dom", "eve", "mom").map(SetCode::of).toSet())
+
+        assertEquals(clue(null, null, "en", null), parser.parse("ZXR • EN ✎ Dom One"))
+        assertEquals(clue(null, null, "en", null), withEve.parse("XOM • EN ✎ Eve Ventrue"))
+        // The line before it can still hold the set.
+        assertEquals(SetCode.of("dom"), withEve.parse("DOM\nXOM • EN ✎ Eve Ventrue")?.setCode)
+    }
+
+    @Test
     fun aLetterAfterTheNumberIsKept() {
         assertEquals(CollectorNumber("123a"), parser.parse("123A/250 C\nDOM • EN")?.collectorNumber)
     }

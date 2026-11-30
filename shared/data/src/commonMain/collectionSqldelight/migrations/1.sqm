@@ -1,0 +1,11 @@
+-- Schema 2: printings in languages the catalog doesn't carry (spec §5.7).
+CREATE TABLE localized_printing (
+  printing_id TEXT NOT NULL,
+  lang TEXT NOT NULL,
+  scryfall_id TEXT,
+  name TEXT,
+  image_small TEXT,
+  image_normal TEXT,
+  checked_at TEXT NOT NULL,
+  PRIMARY KEY (printing_id, lang)
+);

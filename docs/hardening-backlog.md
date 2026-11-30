@@ -69,6 +69,10 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Deleting a deck can briefly show "This deck no longer exists."** before `onDeleted` pops the screen, and `DeckScreen`'s `Empty` branch is never emitted. [M1b Task 5]
 - **Fill missing keeps stale rows after a failed fill,** and `retry()` can run while a load is in flight. Reload on failure and guard `retry()`. [M1b Task 5]
 - **`ChoiceRow`'s `RadioButton` has its own click inside a `selectable` row** (`DeckComponents.kt`), so screen readers see two targets. Use `onClick = null` with `Role.RadioButton` on the row. [M1b Task 5]
+- **A catalog sync resets navigation to the collection home.** `CatalogGate` calls `content(status)` from two `when` branches, so going Ready → Installing → Ready (Sync now, or a background update) disposes the nav host and its back stack, twice per sync. This is the cause of "Search query cleared when a sync finishes" above, and M1b's deeper screens make it worse. Call `content(status)` from one place in the gate. [M1b Task 7]
+- **A double tap on Back can pop the start destination** and leave a blank screen. Guard each `onBack` with `navController.previousBackStackEntry != null`. [M1b Task 7]
+- **A change committed while the Undo snackbar shows replaces it,** so the earlier change's Undo is only in History. After a rotation the retained snackbar shows again for its full duration. [M1b Task 7]
+- **Screen messages and the Undo snackbar share one host** and queue behind each other for up to 4 seconds. [M1b Task 7]
 
 ## Test coverage gaps
 
@@ -118,6 +122,7 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **`ContainerViewModel` lacks tests for selection pruning, the watch-failure Error path and `retry()`, `removeSelected`, and creating a deck from the home.** [M1b Task 3]
 - **`CardViewModel` lacks tests for move, remove, Error and `retry()`, and owned copies of a card the catalog no longer lists.** [M1b Task 4]
 - **`DeckViewModel` and `FillMissingViewModel` lack tests for a successful move, removing a filled entry, dismantling to a folder, rename, the deck-not-found Error and `retry()`, a failed fill, and taking a copy from another deck. `describe` has three untested warning cases.** [M1b Task 5]
+- **Nothing tests the `parametersOf` arity or types of the ViewModel definitions.** `verify()` checks constructors only, so a destination passing the wrong parameters would crash on navigation. Add a test that resolves each ViewModel with its parameters. [M1b Task 7]
 - **The UI tests skip some of the flows they are named for.** Fill missing starts on its own screen, so the deck menu's "Fill missing" item is never clicked; the Return test doesn't check what the screen shows afterwards; Move and Return from a deck's selection bar, and Undo from the snackbar, have no UI test. [M1b Task 8]
 - **UI tests never clear their ViewModels,** so each one's `viewModelScope` collectors stay alive until the test worker exits. Clear the `ViewModelStore` when a test ends. [M1b Task 8]
 - **Every `:shared:features` JVM test now has a real `Dispatchers.Main`** (from `kotlinx-coroutines-swing`, which the UI tests need), so a ViewModel test that forgets `setMain` no longer fails fast. [M1b Task 8]
@@ -153,6 +158,7 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **`ManageContainers.moveInto` labels every batch "Move folder"**, decks included. [M1a Task 7]
 - **CI runs the Compose UI tests on `ubuntu-latest` without a display.** They pass headless on macOS; on Linux the Skiko native libraries (libGL, fontconfig) are unverified. If a run fails there, add `xvfb-run` or install `libgl1`. [M1b Task 8]
 - **`CardImage` hands Coil a null model when a printing has no image URL,** so the image loader still runs a (network-free) request. Skip `AsyncImage` when the URL is null. [M1b Task 8]
+- **`AppModules.kt`'s new imports are not in alphabetical order.** [M1b Task 7]
 
 ## Repository settings (owner action)
 

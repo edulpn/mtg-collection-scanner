@@ -5,6 +5,9 @@ interface CatalogStore {
     suspend fun meta(): CatalogMeta?
     suspend fun printing(id: PrintingId): Printing?
 
+    /** The printings among [ids] that the catalog has. Ids it doesn't have are absent from the map. */
+    suspend fun printings(ids: Collection<PrintingId>): Map<PrintingId, Printing>
+
     /** Newest release first. */
     suspend fun printingsOf(oracleId: OracleId): List<Printing>
     suspend fun allNames(): List<CardName>

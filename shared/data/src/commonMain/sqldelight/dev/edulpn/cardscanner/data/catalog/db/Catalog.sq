@@ -86,6 +86,9 @@ SELECT meta_value FROM meta WHERE meta_key = ?;
 printingById:
 SELECT * FROM printing WHERE id = ?;
 
+printingsByIds:
+SELECT * FROM printing WHERE id IN ?;
+
 printingsByOracle:
 SELECT * FROM printing WHERE oracle_id = ? ORDER BY released_at DESC, set_code, collector_number;
 

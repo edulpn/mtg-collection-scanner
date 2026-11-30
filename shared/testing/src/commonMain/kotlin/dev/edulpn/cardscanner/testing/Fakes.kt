@@ -27,6 +27,8 @@ class FakeCatalogStore(
 
     override suspend fun meta(): CatalogMeta? = meta
     override suspend fun printing(id: PrintingId): Printing? = printings.firstOrNull { it.id == id }
+    override suspend fun printings(ids: Collection<PrintingId>): Map<PrintingId, Printing> =
+        printings.filter { it.id in ids }.associateBy { it.id }
     override suspend fun printingsOf(oracleId: OracleId): List<Printing> =
         printings.filter { it.oracleId == oracleId }.sortedByDescending { it.releasedAt }
 

@@ -41,7 +41,7 @@ Each of these was open when the plan was written. The reason is recorded so a re
 | How shared screens open system pickers | A `FilePicker` interface the host passes to `App`. | §4.1 names it as a platform interface, and §4.3 has hosts register platform implementations. No `expect`/`actual` is needed. |
 | Android classes without unit tests | `AndroidBackupFolder`, the two workers, `ActivityFilePicker` and the scheduling are compiled, wired through Koin's `verify()`, and checked by hand on the emulator (Task 7). | The repo has no Robolectric or instrumented tests yet. The classes are kept thin: every rule sits in a use case that is tested on the JVM. |
 
-**How this plan's code was checked.** Every code block below was built in a throwaway worktree on top of `main` (`f48e7f2`) before the plan was written, in task order. `./gradlew check :androidApp:assembleDebug` passed there: 327 JVM tests, 209 iOS simulator tests, the Koin check and lint. On the project emulator the build started WorkManager through Koin, ran the daily backup worker, saved a copy through the system file picker (`VACUUM INTO` through `AndroidSqliteDriver`), saved over an existing file, backed up into a picked folder, and restored from the folder and from a file. The scheduled sync worker, the recovery screen on a device and Android's own backup were not run; Task 7's manual flows cover them. So a block that doesn't compile during execution means `main` moved or a step was skipped, not that the plan guessed an API.
+**How this plan's code was checked.** Every code block below was built in a throwaway worktree on top of `main` (`f48e7f2`) before the plan was written, in task order. `./gradlew check :androidApp:assembleDebug` passed there: 327 JVM tests, 209 iOS simulator tests, the Koin check and lint. On the project emulator the build started WorkManager through Koin, ran the daily backup worker, saved a copy through the system file picker (`VACUUM INTO` through `AndroidSqliteDriver`), saved over an existing file, backed up into a picked folder, and restored from the folder and from a file. The scheduled sync worker, the recovery screen on a device, saving to Google Drive and Android's own backup were not run; Task 7's manual flows cover them. So a block that doesn't compile during execution means `main` moved or a step was skipped, not that the plan guessed an API.
 
 ## Global constraints
 
@@ -1963,11 +1963,11 @@ class CreateBackup(
             if (trigger == Trigger.MANUAL) throw BackupError.NoFolder()
             return@asBackupError Outcome.NoFolder
         }
-        val status = settings.read()
-        val fingerprint = fingerprint(status.folder)
-        // Ten identical daily backups would push every older, different one out of the folder.
-        if (trigger == Trigger.DAILY && status.lastFingerprint == fingerprint) return@asBackupError Outcome.NothingNew
         try {
+            val status = settings.read()
+            val fingerprint = fingerprint(status.folder)
+            // Ten identical daily backups would push every older, different one out of the folder.
+            if (trigger == Trigger.DAILY && status.lastFingerprint == fingerprint) return@asBackupError Outcome.NothingNew
             // An unattended backup of a collection that can't be opened would push a good backup out of the folder.
             // A manual one is allowed: on the recovery screen it is how the damaged data gets saved.
             if (trigger != Trigger.MANUAL) ledger.current()
@@ -3305,9 +3305,12 @@ class SqlBackupArchive(
                 throw BackupError.NotABackup()
             }
             // A failure while copying (a full disk, say) is not "not a backup": it goes to the caller as it is.
-            val hashing = HashingSink.sha256(fileSystem.sink(extracted))
-            entry.use { source -> hashing.buffer().use { it.writeAll(source) } }
-            if (hashing.hash.hex() != info.sha256) throw BackupError.Damaged()
+            val sha256 = entry.use { source ->
+                val hashing = HashingSink.sha256(fileSystem.sink(extracted))
+                hashing.buffer().use { it.writeAll(source) }
+                hashing.hash.hex()
+            }
+            if (sha256 != info.sha256) throw BackupError.Damaged()
             return openDatabase(extracted) { block(it) }
         } finally {
             deleteDatabase(extracted)
@@ -5298,7 +5301,7 @@ Use the project's own emulator, never the owner's work emulator, and pass `-s <s
 
 1. **Start.** The app opens on Collection as before. `adb logcat -d | grep WM-` shows both workers scheduled and `Worker result SUCCESS` for `DailyBackupWorker` (no folder is picked yet, so it does nothing). No `FATAL EXCEPTION`.
 2. **More → Settings → Backups.** The screen says no folder is picked and offers "Choose folder", "Save a copy to…" and "Restore from a file…".
-3. **Save a copy to… → SAVE** in Downloads. The snackbar says "Copy saved.", and `adb shell ls -la /sdcard/Download/` shows a `collection-….mtgbackup`. Pull it and check it on the host: `unzip -l` lists `manifest.json` and `collection.db`, and `unzip -p <file> manifest.json` shows the counts.
+3. **Save a copy to… → SAVE** in Downloads. The snackbar says "Copy saved.", and `adb shell ls -la /sdcard/Download/` shows a `collection-….mtgbackup`. Pull it and check it on the host: `unzip -l` lists `manifest.json` and `collection.db`, and `unzip -p <file> manifest.json` shows the counts. Save a second copy over the first (pick the existing file, "Replace"): it is still a valid zip. If a Google account with Drive is signed in on the emulator, also save a copy to Drive and restore it from there with flow 6; if not, say in the report that Drive is unverified.
 4. **Choose folder.** Make a new folder under Downloads or Documents, "Use this folder", "Allow". The screen names the folder. **Back up now** says "Backup saved." and the backup appears under "In the backup folder".
 5. **Restore from the folder.** Add a card first (Add cards → search → Add). Then Backups → Restore on the folder's backup. The dialog gives the backup's date and counts. **Restore** says "Restored the backup from …", the home shows the collection without the new card, and "Kept before a restore" lists one copy. Restoring that copy brings the new card back.
 6. **Restore from a file… .** Pick the copy saved in flow 3: the dialog appears and the restore works. Pick any other file (take a screenshot first, so Downloads or Pictures has one): the snackbar says "That file isn't a Card Scanner backup." and nothing changes.

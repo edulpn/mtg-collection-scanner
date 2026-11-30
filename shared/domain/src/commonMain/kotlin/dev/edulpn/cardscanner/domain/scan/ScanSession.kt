@@ -122,7 +122,6 @@ class ScanSession internal constructor(
                     val foundCopy = item.status == TrayStatus.MOVED || item.status == TrayStatus.ALREADY_THERE
                     commit(if (foundCopy) undone.copy(finish = null, language = item.reading.language) else undone, printing)
                 }
-
             }
         }
         replace(updated)

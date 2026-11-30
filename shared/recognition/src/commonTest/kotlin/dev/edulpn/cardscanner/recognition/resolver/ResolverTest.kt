@@ -109,15 +109,32 @@ class ResolverTest {
     }
 
     @Test
-    fun theSameMisreadStillResolvesWhenTheNamedCardHasOnePrintingInTheSet() = runTest {
+    fun anExactNameDoesNotOverruleALineThatNamesAnotherCard() = runTest {
         val oneEach = Resolver(FakeCatalogStore(printings = listOf(FixtureCatalog.conviction, FixtureCatalog.creativity)))
         val name = nameClue(FixtureCatalog.creativity to 1.0, FixtureCatalog.conviction to 0.64)
 
         val reading = oneEach.resolve(Clues(name = name, collector = collectorClue("cmm", "237")))
 
-        // The exact name and the set leave one printing; the number is the part that was misread.
+        // The line names Conviction and the name another card: half support each, so both are offered.
+        assertFalse(reading.autoAccept)
         assertEquals(FixtureCatalog.creativity, reading.best?.printing)
-        assertTrue(reading.autoAccept)
+        assertTrue(reading.candidates.any { it.printing == FixtureCatalog.conviction })
+    }
+
+    @Test
+    fun aNameMisreadIntoACardWithOnePrintingInTheSetDoesNotOverruleAReadableLine() = runTest {
+        // The card is Blight (M10 #8), the name was read as "Flight", which has one printing in M10.
+        val blight = aPrinting(80, name = "Blight", oracle = 80, setCode = "m10", collectorNumber = "8", releasedAt = "2009-07-17")
+        val flight = aPrinting(81, name = "Flight", oracle = 81, setCode = "m10", collectorNumber = "50", releasedAt = "2009-07-17")
+        val names = listOf(blight, flight).map { CardName(it.oracleId, it.name) }
+        val resolver = Resolver(FakeCatalogStore(printings = listOf(blight, flight), names = names))
+        val name = NameClueReader(TrigramNameMatcher(names)).read(TextReading("Flight", 0.9))
+        val collector = CollectorLineParser(setOf(SetCode.of("m10"))).parse("C 0008\nM10 • EN", 0.9)
+
+        val reading = resolver.resolve(Clues(name = name, collector = collector))
+
+        assertFalse(reading.autoAccept)
+        assertEquals(setOf(blight, flight), reading.candidates.map { it.printing }.toSet())
     }
 
     @Test

@@ -10,7 +10,7 @@ import kotlin.test.assertNull
 
 class CollectorLineParserTest {
     private val parser = CollectorLineParser(
-        listOf("m15", "dom", "znr", "mom", "fdn", "war", "one", "2x2", "40k", "plst", "sld", "all", "rav").map(SetCode::of).toSet(),
+        listOf("m15", "dom", "znr", "mom", "fdn", "war", "one", "2x2", "40k", "plst", "sld", "all", "rav", "eve").map(SetCode::of).toSet(),
     )
 
     private fun clue(set: String?, number: String?, language: String?, rarity: Rarity?, confidence: Double = 1.0) = CollectorClue(
@@ -94,6 +94,11 @@ class CollectorLineParserTest {
         assertEquals(clue("mom", null, null, null), parser.parse("MOM ✎ Allen Williams"))
         assertEquals(clue("mom", null, null, null), parser.parse("MOM • FN ✎ Allen Williams"))
         assertEquals(clue("mom", null, null, null), parser.parse("MOM ✎ Raven Mimura"))
+    }
+
+    @Test
+    fun aGluedSetAndLanguageThatOpensTheLineBeatsAnArtistNameThatIsASetCode() {
+        assertEquals(clue("dom", "168", "en", Rarity.COMMON), parser.parse("C 0168\nDOMEN ✎ Eve Ventrue"))
     }
 
     @Test

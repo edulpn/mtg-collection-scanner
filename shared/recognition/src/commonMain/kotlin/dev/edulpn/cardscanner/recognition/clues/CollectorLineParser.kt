@@ -76,12 +76,12 @@ class CollectorLineParser(knownSetCodes: Set<SetCode>) {
         pairs.firstOrNull { (first, _) -> fuzzySet(first.text, mayLookLikeANumber = true) != null }
             ?.let { (first, second) -> return SetAndLanguage(first, fuzzySet(first.text, mayLookLikeANumber = true), second) }
         val languageToken = tokens.firstOrNull { it.text in PRINTED_LANGUAGES }
-        if (languageToken == null && tokens.none { it.text in known }) {
-            // The dot between them was lost and the two were read as one word: "DOMEN". Only when no language
-            // stands by itself and no set code does either, or an artist's name would do: "Allen" is the set ALL
-            // followed by EN.
-            tokens.firstOrNull { it.text.length > 2 && it.text.takeLast(2) in PRINTED_LANGUAGES && it.text.dropLast(2) in known }
-                ?.let { return SetAndLanguage(it, it.text.dropLast(2), it) }
+        if (languageToken == null) {
+            // The dot between them was lost and the two were read as one word: "DOMEN". Whichever comes first wins,
+            // a set code standing alone or this: the one that opens the line, not an artist's name after it
+            // ("Allen" is the set ALL followed by EN, "Eve" a set code).
+            val first = tokens.firstOrNull { it.text in known || isGluedSetAndLanguage(it) }
+            if (first != null && first.text !in known) return SetAndLanguage(first, first.text.dropLast(2), first)
         }
 
         // What follows the language on its own line is the artist's name, never the set.
@@ -89,6 +89,9 @@ class CollectorLineParser(knownSetCodes: Set<SetCode>) {
         val setToken = candidates.firstOrNull { it.text in known } ?: candidates.firstOrNull { it !== languageToken && fuzzySet(it.text) != null }
         return SetAndLanguage(setToken, setToken?.let { if (it.text in known) it.text else fuzzySet(it.text) }, languageToken)
     }
+
+    private fun isGluedSetAndLanguage(token: Token) =
+        token.text.length > 2 && token.text.takeLast(2) in PRINTED_LANGUAGES && token.text.dropLast(2) in known
 
     /** A known set code that [token] is a plausible misreading of: same length, differing only in look-alike characters. */
     private fun fuzzySet(token: String, mayLookLikeANumber: Boolean = false): String? {

@@ -59,6 +59,8 @@ import dev.edulpn.cardscanner.domain.collection.MigrationCheckpoint
 import dev.edulpn.cardscanner.domain.collection.MoveCopies
 import dev.edulpn.cardscanner.domain.collection.RemoveCopies
 import dev.edulpn.cardscanner.domain.collection.ReturnToOrigin
+import dev.edulpn.cardscanner.domain.scan.CommitScan
+import dev.edulpn.cardscanner.domain.scan.StartScanSession
 import dev.edulpn.cardscanner.domain.sync.ResolveLocalizedPrintings
 import dev.edulpn.cardscanner.domain.sync.SyncCardData
 import dev.edulpn.cardscanner.features.attention.NeedsAttentionViewModel
@@ -132,6 +134,8 @@ private val domainModule = module {
     factoryOf(::RestoreBackup)
     factoryOf(::GetBackupOverview)
     factoryOf(::ResolveLocalizedPrintings)
+    factoryOf(::CommitScan)
+    factoryOf(::StartScanSession)
 }
 
 private fun dataModule(config: AppConfig) = module {

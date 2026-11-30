@@ -60,6 +60,15 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **`finishes.minBy` in `CardScreen` throws for a printing with no finishes.** It relies on a catalog invariant; use `minByOrNull` with a fallback. [M1b Task 4]
 - **Card detail shows conditions as raw enum names (NM, LP…).** Fine as abbreviations; give them labels when localising. [M1b Task 4]
 - **`CardViewModel.addToDeckList` trusts the UI to call it only when the context is a deck.** Guard it in the ViewModel. [M1b Task 4]
+- **A second tap on Fill pops two screens.** `FillMissingViewModel.confirm` has no in-flight guard: the second call fills nothing, still calls `onDone()`, and the deck screen is popped along with Fill missing. Ignore `confirm` while a fill is running, or pop `FillMissingRoute` specifically. [M1b Task 5]
+- **A deck's selection keeps ids of entries that vanished.** `DeckViewModel` prunes selection only in the shown state, so an entry removed and brought back by an undo reappears selected. Prune the `selection` flow itself (same fix as the folder screen's). [M1b Task 5]
+- **Deck and Fill missing show raw exception messages** for failures that aren't a `CollectionError`. Show a plain "couldn't save" message with what to do. [M1b Task 5]
+- **A failing `checkDeck` hides the deck's warnings silently.** `DeckViewModel` swallows the failure. Say that the deck couldn't be checked. [M1b Task 5]
+- **Deck warnings say "1 cards".** `DeckWarningText` builds counts by hand; use `cardCount`. [M1b Task 5]
+- **Moving a selection of only missing entries opens "Move 0 cards to…".** The "nothing to move" message appears only after a target is picked. Check before opening the sheet. Deck actions also read the selection from `_state`, which lags `toggle`. [M1b Task 5]
+- **Deleting a deck can briefly show "This deck no longer exists."** before `onDeleted` pops the screen, and `DeckScreen`'s `Empty` branch is never emitted. [M1b Task 5]
+- **Fill missing keeps stale rows after a failed fill,** and `retry()` can run while a load is in flight. Reload on failure and guard `retry()`. [M1b Task 5]
+- **`ChoiceRow`'s `RadioButton` has its own click inside a `selectable` row** (`DeckComponents.kt`), so screen readers see two targets. Use `onClick = null` with `Role.RadioButton` on the row. [M1b Task 5]
 
 ## Test coverage gaps
 
@@ -108,6 +117,7 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Nothing tests the attention row text switching between "pick another printing" and "no printing left; you can remove it".** [M1b Task 6]
 - **`ContainerViewModel` lacks tests for selection pruning, the watch-failure Error path and `retry()`, `removeSelected`, and creating a deck from the home.** [M1b Task 3]
 - **`CardViewModel` lacks tests for move, remove, Error and `retry()`, and owned copies of a card the catalog no longer lists.** [M1b Task 4]
+- **`DeckViewModel` and `FillMissingViewModel` lack tests for a successful move, removing a filled entry, dismantling to a folder, rename, the deck-not-found Error and `retry()`, a failed fill, and taking a copy from another deck. `describe` has three untested warning cases.** [M1b Task 5]
 
 ## Spec and code alignment
 

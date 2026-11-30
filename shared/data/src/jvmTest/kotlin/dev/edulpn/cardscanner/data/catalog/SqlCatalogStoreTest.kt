@@ -149,9 +149,9 @@ class SqlCatalogStoreTest {
     fun findsThePrintingACollectorLineNames() = runTest {
         val bolt = aPrinting(n = 1, setCode = "dmu", collectorNumber = "137")
         val japaneseOnly = aPrinting(n = 2, setCode = "war", collectorNumber = "180★", language = Language("ja"))
-        val english = aPrinting(n = 3, setCode = "war", collectorNumber = "180")
+        val english = aPrinting(n = 4, setCode = "war", collectorNumber = "180")
         // The same number in two languages: the English printing is the one the catalog stands for.
-        val german = aPrinting(n = 4, setCode = "war", collectorNumber = "180", language = Language("de"))
+        val german = aPrinting(n = 3, setCode = "war", collectorNumber = "180", language = Language("de"))
         buildCandidate(listOf(bolt, japaneseOnly, german, english).map(::rowOf), meta)
         holder.swapIn(files.next)
 

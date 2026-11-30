@@ -6,8 +6,12 @@ import dev.edulpn.cardscanner.data.catalog.db.CatalogDatabase
 import dev.edulpn.cardscanner.data.scryfall.SetDto
 import dev.edulpn.cardscanner.domain.catalog.CardName
 import dev.edulpn.cardscanner.domain.catalog.CatalogMeta
+import dev.edulpn.cardscanner.domain.catalog.CollectorNumber
+import dev.edulpn.cardscanner.domain.catalog.Language
 import dev.edulpn.cardscanner.domain.catalog.Legality
 import dev.edulpn.cardscanner.domain.catalog.ManaColor
+import dev.edulpn.cardscanner.domain.catalog.Printing
+import dev.edulpn.cardscanner.domain.catalog.SetCode
 import dev.edulpn.cardscanner.testing.aPrinting
 import dev.edulpn.cardscanner.testing.oracleIdOf
 import kotlinx.coroutines.Dispatchers
@@ -140,4 +144,46 @@ class SqlCatalogStoreTest {
         )
         assertEquals(emptyMap(), store.printings(emptyList()))
     }
+
+    @Test
+    fun findsThePrintingACollectorLineNames() = runTest {
+        val bolt = aPrinting(n = 1, setCode = "dmu", collectorNumber = "137")
+        val japaneseOnly = aPrinting(n = 2, setCode = "war", collectorNumber = "180★", language = Language("ja"))
+        val english = aPrinting(n = 3, setCode = "war", collectorNumber = "180")
+        // The same number in two languages: the English printing is the one the catalog stands for.
+        val german = aPrinting(n = 4, setCode = "war", collectorNumber = "180", language = Language("de"))
+        buildCandidate(listOf(bolt, japaneseOnly, german, english).map(::rowOf), meta)
+        holder.swapIn(files.next)
+
+        assertEquals(bolt, store.printingAt(SetCode.of("DMU"), CollectorNumber("137")))
+        assertEquals(japaneseOnly, store.printingAt(SetCode.of("war"), CollectorNumber("180★")))
+        assertEquals(english, store.printingAt(SetCode.of("war"), CollectorNumber("180")))
+        assertNull(store.printingAt(SetCode.of("dmu"), CollectorNumber("138")))
+        assertNull(store.printingAt(SetCode.of("xyz"), CollectorNumber("137")))
+    }
+
+    @Test
+    fun listsEverySetCodeOnce() = runTest {
+        val rows = listOf(
+            aPrinting(n = 1, setCode = "dmu", collectorNumber = "1"),
+            aPrinting(n = 2, setCode = "dmu", collectorNumber = "2"),
+            aPrinting(n = 3, setCode = "2x2", collectorNumber = "1"),
+        ).map(::rowOf)
+        buildCandidate(rows, meta)
+        holder.swapIn(files.next)
+
+        assertEquals(setOf(SetCode.of("dmu"), SetCode.of("2x2")), store.setCodes())
+    }
+
+    @Test
+    fun noCatalogMeansNoSetCodesAndNoPrintingAt() = runTest {
+        assertEquals(emptySet(), store.setCodes())
+        assertNull(store.printingAt(SetCode.of("dmu"), CollectorNumber("137")))
+    }
+
+    private fun rowOf(printing: Printing) = CatalogRow(
+        printing = printing, layout = "normal", frame = "2015", manaCost = "{1}", manaValue = 1.0, colorIdentity = "",
+        legalitiesJson = "{}", imageLarge = null, imageArtCrop = null,
+        faces = emptyList(), names = setOf(printing.name),
+    )
 }

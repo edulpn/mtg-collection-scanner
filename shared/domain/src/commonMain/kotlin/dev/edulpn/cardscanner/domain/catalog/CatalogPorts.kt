@@ -11,6 +11,15 @@ interface CatalogStore {
     /** Newest release first. */
     suspend fun printingsOf(oracleId: OracleId): List<Printing>
     suspend fun allNames(): List<CardName>
+
+    /**
+     * The printing a collector line names (spec §5.5): the card with [collectorNumber] in [setCode]. When a set has
+     * that number in several languages, the English one.
+     */
+    suspend fun printingAt(setCode: SetCode, collectorNumber: CollectorNumber): Printing?
+
+    /** Every set code the catalog has a printing for: what a collector line's set code is checked against. */
+    suspend fun setCodes(): Set<SetCode>
 }
 
 interface FreshnessSource {

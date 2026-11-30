@@ -140,7 +140,7 @@ class BackupViewModelTest {
     fun savingACopyWritesToThePickedFile() = runTest(dispatcher) {
         val vm = viewModel()
         advanceUntilIdle()
-        assertEquals("collection-20261130T021500Z.mtgbackup", vm.newBackupName())
+        assertEquals("collection-copy-20261130T021500Z.mtgbackup", vm.newBackupName())
 
         vm.saveCopyTo(null)
         vm.saveCopyTo("content://drive/doc-1")

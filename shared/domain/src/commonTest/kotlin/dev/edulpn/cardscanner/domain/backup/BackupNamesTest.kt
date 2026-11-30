@@ -17,6 +17,7 @@ class BackupNamesTest {
         assertEquals("collection-20261130T021509Z.mtgbackup", BackupNames.regular(at))
         assertEquals("before-restore-20261130T021509Z.mtgbackup", BackupNames.beforeRestore(at))
         assertEquals("incoming-20261130T021509Z.mtgbackup", BackupNames.incoming(at))
+        assertEquals("collection-copy-20261130T021509Z.mtgbackup", BackupNames.copy(at))
     }
 
     @Test
@@ -24,6 +25,7 @@ class BackupNamesTest {
         val second = Instant.parse("2026-11-30T02:15:09Z")
         assertEquals(second, BackupNames.createdAt(BackupNames.regular(at)))
         assertEquals(second, BackupNames.createdAt(BackupNames.beforeRestore(at)))
+        assertEquals(second, BackupNames.createdAt(BackupNames.copy(at)))
         assertEquals(second, StoredBackup("id", BackupNames.incoming(at), sizeBytes = null).createdAt)
     }
 

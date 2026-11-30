@@ -76,7 +76,7 @@ class CreateBackup(
     /** "Save a copy to…": writes one backup to the document the user just created with the system file picker. */
     suspend fun toDocument(document: String): BackupInfo = asBackupError("save the copy") {
         val now = clock.now()
-        val staged = archive.create(BackupNames.regular(now), now)
+        val staged = archive.create(BackupNames.copy(now), now)
         try {
             documents.export(staged, document)
         } finally {
@@ -85,10 +85,13 @@ class CreateBackup(
         staged.info
     }
 
-    /** Deletes this app's backups in the folder beyond the newest [KEEP]. Files it didn't name are left alone. */
+    /**
+     * Deletes the folder's own backups beyond the newest [KEEP]. Files it didn't name, and copies the user saved
+     * there with "Save a copy to…", are left alone.
+     */
     private suspend fun prune() {
         folder.list()
-            .filter { it.name.startsWith(BackupNames.REGULAR_PREFIX) && it.createdAt != null }
+            .filter { BackupNames.isRegular(it.name) }
             .sortedByDescending { it.name }
             .drop(KEEP)
             .forEach { folder.delete(it) }

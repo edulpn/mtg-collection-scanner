@@ -52,14 +52,25 @@ object BackupNames {
     /** A backup copied into the app to be read: from the folder or from a picked file. */
     const val INCOMING_PREFIX = "incoming-"
 
+    /**
+     * A copy the user saved with "Save a copy to…". It may land in the backup folder, where it is listed but never
+     * pruned: only the folder's own backups rotate. It starts with [REGULAR_PREFIX], so it is checked first.
+     */
+    const val COPY_PREFIX = "collection-copy-"
+
     fun regular(at: Instant): String = REGULAR_PREFIX + stamp(at) + EXTENSION
 
     fun beforeRestore(at: Instant): String = BEFORE_RESTORE_PREFIX + stamp(at) + EXTENSION
 
     fun incoming(at: Instant): String = INCOMING_PREFIX + stamp(at) + EXTENSION
 
+    fun copy(at: Instant): String = COPY_PREFIX + stamp(at) + EXTENSION
+
+    /** One of the folder's own backups, which [CreateBackup] rotates. */
+    fun isRegular(name: String): Boolean = name.startsWith(REGULAR_PREFIX) && !name.startsWith(COPY_PREFIX) && createdAt(name) != null
+
     fun createdAt(name: String): Instant? {
-        val prefix = listOf(REGULAR_PREFIX, BEFORE_RESTORE_PREFIX, INCOMING_PREFIX).firstOrNull { name.startsWith(it) } ?: return null
+        val prefix = listOf(COPY_PREFIX, REGULAR_PREFIX, BEFORE_RESTORE_PREFIX, INCOMING_PREFIX).firstOrNull { name.startsWith(it) } ?: return null
         if (!name.endsWith(EXTENSION)) return null
         val stamp = name.substring(prefix.length, name.length - EXTENSION.length)
         if (stamp.length != STAMP_LENGTH) return null

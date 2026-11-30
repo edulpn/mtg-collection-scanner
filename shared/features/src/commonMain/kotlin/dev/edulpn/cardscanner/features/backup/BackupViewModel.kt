@@ -54,7 +54,7 @@ class BackupViewModel(
     }
 
     /** The name offered for "Save a copy to…". */
-    fun newBackupName(): String = BackupNames.regular(clock.now())
+    fun newBackupName(): String = BackupNames.copy(clock.now())
 
     fun folderPicked(reference: String?) {
         if (reference == null) return

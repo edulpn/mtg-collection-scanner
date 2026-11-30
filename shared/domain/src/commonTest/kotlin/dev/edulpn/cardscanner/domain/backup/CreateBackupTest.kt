@@ -18,6 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -58,6 +59,19 @@ class CreateBackupTest {
         assertEquals("collection-20261202T021500Z.mtgbackup", ours.first()) // the two oldest are gone
         assertEquals("collection-20261211T021500Z.mtgbackup", ours.last())
         assertEquals(12, backups.inFolder.size) // files this app didn't name are left alone
+    }
+
+    @Test
+    fun aCopySavedIntoTheFolderIsNeverPruned() = runTest {
+        val copy = BackupNames.copy(clock.now)
+        backups.inFolder[copy] = backups.content(CollectionState.EMPTY, clock.now)
+        repeat(12) {
+            clock.now += 1.days
+            create.toFolder(Trigger.MANUAL)
+        }
+
+        assertEquals(10, backups.inFolder.keys.count { it.startsWith("collection-2") })
+        assertTrue(copy in backups.inFolder) // the user saved it on purpose; only daily and manual backups rotate
     }
 
     @Test

@@ -53,6 +53,9 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Undo and History catch only `CollectionError`.** Any other store exception escapes `viewModelScope` and crashes the app. Catch storage failures and show them as a message. [M1b Task 2]
 - **History drops a pending message when `reload()` ends in Error or Empty.** [M1b Task 2]
 - **`undoLabel` relabels a user batch whose own label starts with "Undo: " or "Redo: ".** Store an inverse flag on the batch instead of parsing the label. [M1b Task 2]
+- **A folder's selection keeps ids of cards that vanished.** `ContainerViewModel` prunes selection only in the shown state, so a card removed (e.g. by an undo from History) and brought back reappears selected. Prune the `selection` flow itself in `build`. [M1b Task 3]
+- **An empty folder is `Loaded` with empty lists, never `Empty`.** Defensible (the state carries the container and its actions), but `ContainerScreen`'s `Empty` branch is dead code. Drop it or document the exception to the rule. [M1b Task 3]
+- **Deleting a folder can briefly show "This folder" not found** before `onDeleted` pops the screen. [M1b Task 3]
 
 ## Test coverage gaps
 
@@ -99,6 +102,7 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Nothing tests that `committed` stays silent when `store.commit` fails, or still emits when the caller is cancelled.** [M1b Task 2]
 - **`NeedsAttentionViewModel`'s Error and `retry()` path is untested** (e.g. `printingsOf` throwing). [M1b Task 6]
 - **Nothing tests the attention row text switching between "pick another printing" and "no printing left; you can remove it".** [M1b Task 6]
+- **`ContainerViewModel` lacks tests for selection pruning, the watch-failure Error path and `retry()`, `removeSelected`, and creating a deck from the home.** [M1b Task 3]
 
 ## Spec and code alignment
 

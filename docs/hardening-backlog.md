@@ -44,6 +44,10 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **A merge whose target never reaches the catalog stalls migrations forever.** If the new printing is one the catalog filters out, `waitingForCatalog` stays true, the checkpoint never moves, and every run re-reads up to 200 pages. Add a per-migration retry limit or skip. Fix before M1b schedules migrations. [M1a Task 10]
 - **`printing.finishes.first()` throws on a printing with no finishes** (`ScryfallMigrations.kt`). Scryfall always lists finishes today. [M1a Task 10]
 
+- **Collection screens rebuild everything on each selection toggle.** `ContainerViewModel` and `DeckViewModel` rerun `build()` (catalog lookups, `needsAttention()` on the home, `checkDeck` with one query per entry on decks) for every toggle and message. Do the heavy part in `ledger.state.mapLatest { … }` and combine its result with selection and message. [M1b plan review]
+- **The snackbar after an undo reads "Undo: Add Sol Ring" next to an Undo button that redoes.** Consider "Undone: …" with a Redo action. [M1b plan review]
+- **History shows times in UTC.** Local time needs kotlinx-datetime or a platform formatter. [M1b plan review]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
@@ -82,6 +86,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **`UuidIdGeneratorTest` doesn't check the version nibble or variant bits.** [M1a Task 11]
 
 - **No recovery when `collection.db` fails its invariants on load.** `CollectionLedger.loaded` throws, so one bad row makes the whole collection unreadable. M1b needs a recovery path (offer restore from backup, export the raw data). [M1a PR review]
+
+- **`printings(ids)` chunking isn't really tested.** The JVM test's SQLite allows 32,766 variables, so the 602-id test would pass without chunking. Test the chunker on its own, or on a driver with a 999 limit. [M1b plan review]
 
 ## Spec and code alignment
 

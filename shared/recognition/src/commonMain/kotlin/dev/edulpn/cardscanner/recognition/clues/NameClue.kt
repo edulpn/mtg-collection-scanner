@@ -47,7 +47,7 @@ class NameClueReader(private val matcher: TrigramNameMatcher) {
      * a real last word never is.
      */
     private fun variants(text: String): List<String> {
-        val words = text.lines().firstOrNull { it.isNotBlank() }.orEmpty().split(' ').filter { it.isNotEmpty() }
+        val words = text.lines().firstOrNull { it.isNotBlank() }.orEmpty().split(WHITESPACE).filter { it.isNotEmpty() }
         val variants = mutableListOf(words.joinToString(" "))
         var kept = words
         while (kept.size > 1 && variants.size <= MAX_DROPPED_WORDS && kept.last().length <= MAX_STRAY_WORD_LENGTH) {
@@ -61,6 +61,9 @@ class NameClueReader(private val matcher: TrigramNameMatcher) {
         if (a == b) 1.0 else 1.0 - osaDistance(a, b).toDouble() / maxOf(a.length, b.length)
 
     private companion object {
+        /** Any whitespace; the non-breaking space is listed because `\s` does not cover it on every platform. */
+        val WHITESPACE = Regex("[\\s\\u00A0]+")
+
         const val MATCHES_PER_VARIANT = 8
         const val MAX_CANDIDATES = 5
         const val MIN_SCORE = 0.5

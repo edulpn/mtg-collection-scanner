@@ -28,6 +28,15 @@ class NameClueReaderTest {
     }
 
     @Test
+    fun anyKindOfWhitespaceSeparatesTheWords() {
+        val spaced = NameCandidate(oracle.getValue("Sol Ring"), "Sol Ring", 0.995)
+
+        assertEquals(spaced, read("Sol Ring\t1")!!.candidates.first())
+        assertEquals(spaced, read("Sol Ring\u00A01")!!.candidates.first())
+        assertEquals(spaced, read("Sol\u00A0Ring 1")!!.candidates.first())
+    }
+
+    @Test
     fun strayCharactersFromTheManaCostAreDropped() {
         assertEquals(NameCandidate(oracle.getValue("Sol Ring"), "Sol Ring", 0.995), read("Sol Ring 1")!!.candidates.first())
         assertEquals("Lightning Bolt", read("Lightning Bolt R")!!.candidates.first().name)

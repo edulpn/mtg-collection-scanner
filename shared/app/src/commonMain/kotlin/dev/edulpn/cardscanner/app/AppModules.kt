@@ -47,6 +47,7 @@ import dev.edulpn.cardscanner.domain.catalog.OracleId
 import dev.edulpn.cardscanner.domain.collection.CardLookup
 import dev.edulpn.cardscanner.domain.collection.ContainerId
 import dev.edulpn.cardscanner.domain.collection.CopiesNeedingAttention
+import dev.edulpn.cardscanner.domain.sync.SyncCardData
 import dev.edulpn.cardscanner.features.attention.NeedsAttentionViewModel
 import dev.edulpn.cardscanner.features.card.CardViewModel
 import dev.edulpn.cardscanner.features.changes.HistoryViewModel
@@ -101,6 +102,7 @@ private val domainModule = module {
     factoryOf(::ManageSlots)
     factoryOf(::CheckDeck)
     factoryOf(::ApplyScryfallMigrations)
+    singleOf(::SyncCardData) // one instance, so the app and the scheduler share its lock
     factoryOf(::CardLookup)
     factoryOf(::CopiesNeedingAttention)
 }

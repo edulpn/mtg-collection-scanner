@@ -47,6 +47,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Collection screens rebuild everything on each selection toggle.** `ContainerViewModel` and `DeckViewModel` rerun `build()` (catalog lookups, `needsAttention()` on the home, `checkDeck` with one query per entry on decks) for every toggle and message. Do the heavy part in `ledger.state.mapLatest { … }` and combine its result with selection and message. [M1b plan review]
 - **The snackbar after an undo reads "Undo: Add Sol Ring" next to an Undo button that redoes.** Consider "Undone: …" with a Redo action. [M1b plan review]
 - **History shows times in UTC.** Local time needs kotlinx-datetime or a platform formatter. [M1b plan review]
+- **`CardLookup` asks for newest printings one card at a time.** The newest-printing fallback calls `printingsOf` once per oracle id, so a large unbuilt deck makes N queries. Add a bulk `newestPrintings(oracleIds)` to the port. [M1b Task 1]
+- **A deck row whose copy's printing is missing from the catalog shows a different printing.** `CardInfo.printingFor` falls through to the preferred or newest printing, which hides that the copy needs attention. Return null (or flag it) when the filler's printing is unknown. [M1b Task 1]
 
 ## Test coverage gaps
 
@@ -88,6 +90,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **No recovery when `collection.db` fails its invariants on load.** `CollectionLedger.loaded` throws, so one bad row makes the whole collection unreadable. M1b needs a recovery path (offer restore from backup, export the raw data). [M1a PR review]
 
 - **`printings(ids)` chunking isn't really tested.** The JVM test's SQLite allows 32,766 variables, so the 602-id test would pass without chunking. Test the chunker on its own, or on a driver with a 999 limit. [M1b plan review]
+- **`groupByCard`'s tie-break by printing id and `printings(ids)` de-duplicating ids are untested.** [M1b Task 1]
+- **`FakeCatalogStore.printings` scans `ids` linearly.** Convert to a set first; only tests are affected. [M1b Task 1]
 
 ## Spec and code alignment
 

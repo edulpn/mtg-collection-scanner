@@ -69,12 +69,22 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **A double tap on Back can pop the start destination** and leave a blank screen. Guard each `onBack` with `navController.previousBackStackEntry != null`. [M1b Task 7]
 - **A change committed while the Undo snackbar shows replaces it,** so the earlier change's Undo is only in History. After a rotation the retained snackbar shows again for its full duration. [M1b Task 7]
 - **Screen messages and the Undo snackbar share one host** and queue behind each other for up to 4 seconds. [M1b Task 7]
-- **Screens keep old card data after a catalog update.** `ContainerViewModel`, `NeedsAttentionViewModel` and `CardViewModel` re-read the catalog only when the collection changes, so after an update swaps in, the home's needs-attention banner and card names stay old until the next change or a restart. Also observe the catalog's version (`CatalogDatabaseHolder.version`, through a port). [M1b PR review]
+- **Screens keep old card data after a catalog update.** `ContainerViewModel`, `NeedsAttentionViewModel` and `CardViewModel` re-read the catalog only when the collection changes, so after an update swaps in, the home's needs-attention banner and card names stay old until the next change or a restart. Also observe the catalog's version (`CatalogDatabaseHolder.version`, through a port). M1c's background sync makes this more likely. [M1b PR review]
 - **A card can't be added to a deck's commander zone or sideboard.** Card detail always adds to Main, and `ManageSlots.setZone` has no UI, so a Commander deck gets a commander only by moving a copy in from elsewhere. Add a zone picker on add, or a "change zone" action on deck entries. [M1b PR review]
 - **Rotating the screen resets unsaved input.** Card detail's count, finish and condition, the dialogs' text and the move sheet use `remember`; on the emulator a count of 3 went back to 1. Use `rememberSaveable`. [M1b PR review]
 - **A screen message can show twice.** Leaving a screen while its message shows cancels `ScreenMessage` before `onShown()`, so the message appears again on return or after a rotation. Clear the message before showing it. [M1b PR review]
 - **A double tap on a row opens its screen twice** (`CollectionDestinations.kt`, `DeckDestinations.kt`). One guard can cover this, the double Back and the double Fill above. [M1b PR review]
 - **Changing a copy's printing keeps its old language** (`CardViewModel`). Set `language` from the new printing. [M1b PR review]
+- **Android's own backup stops without a word once `collection.db` passes 25 MB.** Auto Backup allows 25 MB per app and gives no sign when that is exceeded; phone-to-phone transfer has no such limit. The change log grows with every edit. Compact old log entries, or warn on the Backups screen when the file nears the limit. [M1c plan]
+- **A `collection.db` from a newer app version can't be opened, saved or replaced.** Android refuses to open a database whose schema version is higher than the app's, which can happen when Android restores a newer version's backup onto an older install. The recovery screen appears, but "Save a copy to…" and a restore both need that connection. Read the file's schema version before opening it, and say "update the app". [M1c plan]
+- **Android deletes a database file it finds corrupt.** `AndroidSqliteDriver`'s callback inherits `onCorruption`, whose default deletes the file (check this against the `androidx.sqlite` version in use). For `collection.db`, pass a callback that moves the file aside, so the recovery screen can still offer it. [M1c plan]
+- **A picker result is dropped if Android recreates the activity while the picker is open.** `ActivityFilePicker` keeps its pending callback in memory, so the user has to pick again. Keep the pending action in saved state. [M1c plan]
+- **`incoming-…` files left by a crash are never swept.** A backup copied in to be read is deleted when its restore ends or is cancelled, but not if the app dies in between. Sweep old ones when the Backups screen opens; never while a restore is waiting for its confirmation. [M1c plan]
+- **A backup the folder renamed isn't listed or pruned.** Two backups made in the same second get the same name, and the document provider renames the second to "… (1).mtgbackup", a name the app can't read a time from. Add a counter to the name instead. [M1c plan]
+- **The Undo snackbar can offer Undo for a change a restore removed.** Tapping it says "That change no longer exists." Clear the snackbar when a restore publishes. [M1c plan]
+- **A clock set back makes a new backup sort as old,** so pruning to the newest 10 can delete it first. [M1c plan]
+- **The first sync reads Scryfall's whole migration history,** several pages, even for an empty collection. With no checkpoint and no copies, record the newest migration id and stop. [M1c plan]
+- **The Backups screen shows times in UTC,** like History. [M1c plan]
 
 ## Test coverage gaps
 
@@ -129,6 +139,9 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **UI tests never clear their ViewModels,** so each one's `viewModelScope` collectors stay alive until the test worker exits. Clear the `ViewModelStore` when a test ends. [M1b Task 8]
 - **The Compose UI tests wait with the default 1-second timeout** (`MoveAndReturnUiTest`, `DeckFillAndDismantleUiTest`). They pass on CI's Linux runner, but a cold runner could make them flaky. Give the waits explicit timeouts. [M1b PR review]
 - **Every `:shared:features` JVM test now has a real `Dispatchers.Main`** (from `kotlinx-coroutines-swing`, which the UI tests need), so a ViewModel test that forgets `setMain` no longer fails fast. [M1b Task 8]
+- **No automated test for the Android backup folder, the workers, the schedule or the activity's pickers.** `AndroidBackupFolder`, `CardDataSyncWorker`, `DailyBackupWorker`, `BackgroundWork` and `ActivityFilePicker` are compiled, wired through Koin's `verify()` and checked by hand on the emulator. Add Robolectric or instrumented tests (`work-testing`'s `TestListenableWorkerBuilder`, a fake `DocumentsProvider`). [M1c plan]
+- **Restoring an older schema is untested until a second schema exists.** A restore migrates an old backup by opening it with the schema-aware driver. The first `.sqm` migration must add a restore test that builds a backup from `collectionSqldelight/databases/1.db`. [M1c plan]
+- **Nothing tests a restore that fails inside its transaction.** The tests cover a backup that goes bad before the transaction starts; a failure half-way through the row copy relies on SQLite's rollback. [M1c plan]
 
 ## Spec and code alignment
 
@@ -143,6 +156,11 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Dismantle destination.** §6.5 says "a folder the user picks"; the code also accepts Unsorted. Update the spec. [M1a Task 6]
 
 - **§7.3 step 5 wording.** It says copies never point at a deleted id; the code keeps them and reports them ("needs attention" in M1b). Align the spec. [M1a Task 10]
+
+- **§9 and Google Drive.** §9 says the picked folder means "Google Drive works". Drive offers single files but not folders to Android's folder picker, so M1c's daily backups go to a folder elsewhere, and Drive is reached through "Save a copy to…" and "Restore from a file…". Update §9. [M1c plan]
+- **§9 "swap the restored database in".** M1c copies the backup's rows into the live database in one transaction instead of swapping files. Update the wording. [M1c plan]
+- **§9 doesn't mention Android's own backup.** It is on for `collection.db` only (owner, 2026-11-29), alongside the `.mtgbackup` files. Add it to §9 and to the decision log in §15. [M1c plan]
+- **§4.1 `FilePicker` and the backup location.** Until `:shared:platform` exists (M2), `FilePicker` lives in `:shared:features` and the Storage Access Framework code in `:shared:data`'s `androidMain`. Move them when the module is created, or update §4.4. [M1c plan]
 
 ## Build hygiene
 

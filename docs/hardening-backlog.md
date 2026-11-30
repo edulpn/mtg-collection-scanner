@@ -56,6 +56,10 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **A folder's selection keeps ids of cards that vanished.** `ContainerViewModel` prunes selection only in the shown state, so a card removed (e.g. by an undo from History) and brought back reappears selected. Prune the `selection` flow itself in `build`. [M1b Task 3]
 - **An empty folder is `Loaded` with empty lists, never `Empty`.** Defensible (the state carries the container and its actions), but `ContainerScreen`'s `Empty` branch is dead code. Drop it or document the exception to the rule. [M1b Task 3]
 - **Deleting a folder can briefly show "This folder" not found** before `onDeleted` pops the screen. [M1b Task 3]
+- **Card detail resets a hand-picked "add to" destination when the context container is renamed** (`remember(state.addTarget)` in `CardScreen`). [M1b Task 4]
+- **`finishes.minBy` in `CardScreen` throws for a printing with no finishes.** It relies on a catalog invariant; use `minByOrNull` with a fallback. [M1b Task 4]
+- **Card detail shows conditions as raw enum names (NM, LP…).** Fine as abbreviations; give them labels when localising. [M1b Task 4]
+- **`CardViewModel.addToDeckList` trusts the UI to call it only when the context is a deck.** Guard it in the ViewModel. [M1b Task 4]
 
 ## Test coverage gaps
 
@@ -103,6 +107,7 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **`NeedsAttentionViewModel`'s Error and `retry()` path is untested** (e.g. `printingsOf` throwing). [M1b Task 6]
 - **Nothing tests the attention row text switching between "pick another printing" and "no printing left; you can remove it".** [M1b Task 6]
 - **`ContainerViewModel` lacks tests for selection pruning, the watch-failure Error path and `retry()`, `removeSelected`, and creating a deck from the home.** [M1b Task 3]
+- **`CardViewModel` lacks tests for move, remove, Error and `retry()`, and owned copies of a card the catalog no longer lists.** [M1b Task 4]
 
 ## Spec and code alignment
 

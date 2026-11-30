@@ -87,6 +87,15 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **A failed daily backup shows only on the Backups screen.** Someone who never opens it won't know their backups stopped. Show it on Settings or the collection home, or post a notification. [M1c plan review]
 - **A staged backup can still be left behind when the app dies** between making it and removing it (the plan removes it on failure and on cancellation). The same sweep as for `incoming-…` files would cover it. [M1c plan review]
 
+- **A merge with no date is given up at once.** `ApplyScryfallMigrations` waits for a merge's printing only while the catalog is less than 3 days newer than the migration. A merge with no `performed_at` is abandoned as soon as any catalog is installed, even an older one. The plan chose this; Scryfall always sends a date today. [M1c Task 1]
+
+- **"Sync now" is ignored while migrations run.** `CatalogViewModel.launchRefresh` keeps its job active until the migrations finish, so a "Sync now" or "Retry" tapped meanwhile does nothing, though the screen already shows Ready. [M1c Task 2]
+- **The scheduled sync checks for a catalog outside the lock.** `SyncCardData.inBackground` reads `catalog.meta()` before taking the lock, so while the app's first download is still running the scheduled run skips instead of waiting. Harmless (it runs again next period) but undocumented. [M1c Task 2]
+
+- **Housekeeping after a restore can report a restore as failed.** In `RestoreBackup.restore`, if pruning the kept copies or `settings.update` throws after `reloadAfter` succeeded, the caller gets "couldn't restore" though the new collection is stored and shown, and `lastFingerprint` stays set. Make the housekeeping best-effort. [M1c Task 3]
+- **A failed prune records a saved backup as failed.** In `CreateBackup.toFolder`, if `prune()` throws after `folder.save` succeeded, `lastError` is set and `lastBackupAt` isn't updated. If `settings.update` throws inside the catch, that exception replaces the original error. [M1c Task 3]
+- **`folder.name()` is outside the try that records failures** in `CreateBackup`. It's safe only because the port contract says `name()` doesn't throw; nothing enforces that. [M1c Task 3]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
@@ -143,6 +152,9 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **No automated test for the Android backup folder, the workers, the schedule or the activity's pickers.** `AndroidBackupFolder`, `CardDataSyncWorker`, `DailyBackupWorker`, `BackgroundWork` and `ActivityFilePicker` are compiled, wired through Koin's `verify()` and checked by hand on the emulator. Add Robolectric or instrumented tests (`work-testing`'s `TestListenableWorkerBuilder`, a fake `DocumentsProvider`). [M1c plan]
 - **Restoring an older schema is untested until a second schema exists.** A restore migrates an old backup by opening it with the schema-aware driver. The first `.sqm` migration must add a restore test that builds a backup from `collectionSqldelight/databases/1.db`. [M1c plan]
 - **Nothing tests a restore that fails inside its transaction.** The tests cover a backup that goes bad before the transaction starts; a failure half-way through the row copy relies on SQLite's rollback. [M1c plan]
+
+- **No test for a dated merge with no catalog installed.** The "no catalog: wait" path in `ApplyScryfallMigrations` is covered only by `aMergeToAPrintingTheCatalogLacksIsRetriedOnceTheCatalogHasIt`, whose fake catalog has no meta. [M1c Task 1]
+- **No test for migrations after a failed refresh.** `SyncCardData` still runs migrations against the installed catalog when the refresh fails; that is intended but untested. [M1c Task 2]
 
 ## Spec and code alignment
 

@@ -96,6 +96,12 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **A failed prune records a saved backup as failed.** In `CreateBackup.toFolder`, if `prune()` throws after `folder.save` succeeded, `lastError` is set and `lastBackupAt` isn't updated. If `settings.update` throws inside the catch, that exception replaces the original error. [M1c Task 3]
 - **`folder.name()` is outside the try that records failures** in `CreateBackup`. It's safe only because the port contract says `name()` doesn't throw; nothing enforces that. [M1c Task 3]
 
+- **A crafted backup could open as an empty collection on Android.** `AndroidCollectionDriverFactory.open(path)` is lazy (SQLiteOpenHelper opens the file at the first query), so `SqlBackupArchive`'s "its database can't be opened" mapping never fires there, and Android's default `DatabaseErrorHandler` deletes and recreates a file it finds corrupt. A backup whose SHA-256 matches but whose database is corrupt (only a crafted file; `VACUUM INTO` writes a fresh one) could then be restored as an empty collection. Give `open(path)` a throwing error handler, or check the SQLite header first. [M1c Task 4]
+
+- **The restore dialog stays open during the restore.** `BackupViewModel.confirmRestore` clears `pendingRestore` inside the action, which isn't published until `reload()`, so the confirm dialog stays up with its buttons enabled for the whole restore. Taps are ignored safely. Clear it before `run()`. [M1c Task 5]
+- **Cancelling a restore can crash on an I/O error.** `BackupViewModel.cancelRestore` launches `restoreBackup.cancel(backup)` without a try/catch, so an error from `archive.discard` would escape. Catch and ignore non-cancellation exceptions. [M1c Task 5]
+- **Taking a folder shows "Checking…".** `folderPicked` uses `Work.READING_BACKUP`. [M1c Task 5]
+
 ## Test coverage gaps
 
 - **`CatalogViewModel`** has no tests for `RefreshOutcome.Failed` with an existing catalog (`UPDATE_FAILED`) or for `Offline`. [Task 11 review]
@@ -155,6 +161,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **No test for a dated merge with no catalog installed.** The "no catalog: wait" path in `ApplyScryfallMigrations` is covered only by `aMergeToAPrintingTheCatalogLacksIsRetriedOnceTheCatalogHasIt`, whose fake catalog has no meta. [M1c Task 1]
 - **No test for migrations after a failed refresh.** `SyncCardData` still runs migrations against the installed catalog when the refresh fails; that is intended but untested. [M1c Task 2]
+
+- **No test for a double tap on "Restore" in the confirm dialog,** and no UI test that the Backups buttons are disabled while work runs. [M1c Task 5]
 
 ## Spec and code alignment
 

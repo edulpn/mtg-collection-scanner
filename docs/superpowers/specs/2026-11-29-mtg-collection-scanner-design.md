@@ -45,7 +45,7 @@ The app is **Kotlin Multiplatform with Compose Multiplatform UI**, Android first
 | Interface | Android | iOS (M5) |
 |---|---|---|
 | `CameraSource` | CameraX (Camera2 interop for exposure and focus locking) | AVFoundation |
-| `TextReader` | ML Kit Text Recognition v2 | Apple Vision (`VNRecognizeTextRequest`) |
+| `TextReader` | ML Kit Text Recognition v2, with the Latin model bundled in the app (no download through Play services) | Apple Vision (`VNRecognizeTextRequest`) |
 | `ArtEmbedder` | LiteRT (TensorFlow Lite) | LiteRT or Core ML, using the same model weights |
 | `FilePicker` / backup location | Storage Access Framework (persisted URI) | Document picker + security-scoped bookmark |
 
@@ -96,13 +96,13 @@ mtg-collection-scanner/
 │   ├── domain/            models, value objects, rules, ports, use cases
 │   ├── recognition/       clues, resolver, trigger state machine, name matcher (pure Kotlin)
 │   ├── data/              SQLDelight databases, Scryfall client, catalog builder, backup I/O
-│   └── platform/          interfaces from §4.1 + androidMain/iosMain implementations
+│   └── platform/          camera, text reader and art embedder from §4.1 + androidMain/iosMain implementations
 ├── pipeline/              Python: freshness job, art-index builder, model export, benchmark harness
 ├── hardware/stand/        CadQuery model of the scanning stand (supplied by owner)
 └── docs/
 ```
 
-Each folder under `shared/` is its own Gradle module (`:shared:domain`, `:shared:recognition`, `:shared:data`, `:shared:platform`, `:shared:features`, `:shared:app`), plus `:shared:testing`: test fakes and fixtures, used only by other modules' tests. `:shared:platform` is created in M2, when its first interface (`CameraSource`) is needed. Until then, the few Android-specific classes for data (database driver, network status) live in `:shared:data`'s `androidMain`. `:shared:domain` and `:shared:recognition` declare no framework dependencies, so the "no framework imports" rule is enforced by the build rather than by convention.
+Each folder under `shared/` is its own Gradle module (`:shared:domain`, `:shared:recognition`, `:shared:data`, `:shared:platform`, `:shared:features`, `:shared:app`), plus `:shared:testing`: test fakes and fixtures, used only by other modules' tests. `:shared:platform` is created in M2b, when its first interface (`CameraSource`) is needed. It holds the camera, the text reader and the art embedder, which keeps CameraX, ML Kit and LiteRT out of the data layer. Storage stays where it is used: the Android-specific classes for data (database driver, network status, the backup folder over the Storage Access Framework) live in `:shared:data`'s `androidMain`, and `FilePicker` sits with the backup screens in `:shared:features`, implemented by the host app. `:shared:domain` and `:shared:recognition` declare no framework dependencies, so the "no framework imports" rule is enforced by the build rather than by convention.
 
 ## 5. Scan pipeline
 
@@ -427,6 +427,8 @@ The first run requires this download, on Wi-Fi by default, before scanning can s
 | M4 | Import/export | ManaBox and Mythic Tools CSV import; decklist in/out; CSV export; preview flow; per-container price refresh | The owner's real exports import with ≥ 99 % rows matched automatically |
 | M5 | iOS | AVFoundation, Vision, iOS art embedder, iOS host, iOS CI build | Same flows as Android on an iPhone |
 
+M1 and M2 are each planned and built in three parts. M1: collection core, collection screens, then backup, restore and scheduling. M2: the scan core (clues, resolver, trigger, scan session, localized printings; no camera), then the camera and scan screens, then stand automation and the latency target.
+
 ## 13. Later (explicitly out of v1)
 - A set-symbol clue in the resolver.
 - A cross-polarized lighting mount for the stand (in `hardware/stand/`).
@@ -459,6 +461,8 @@ The first run requires this download, on Wi-Fi by default, before scanning can s
 | Dependency injection | Koin, used fully, constructor injection only, verified in CI | Manual composition root |
 | Domain | Ports and adapters, value objects, append-only change log | Thin models |
 | Formats | Generic `Format` with zones and rules | Commander only |
+| Text recognition | ML Kit v2 with the bundled Latin model | The model downloaded through Play services on first use; a second engine for F-Droid in v1 |
+| Where native code lives | Camera and ML in `:shared:platform`; storage adapters with the data layer | One module for everything native |
 | License | GPL-3.0-only + CLA; owner keeps copyright | PolyForm Noncommercial (not OSI open source), AGPL-3.0, Apache-2.0, MIT |
 
 ## 16. Process note

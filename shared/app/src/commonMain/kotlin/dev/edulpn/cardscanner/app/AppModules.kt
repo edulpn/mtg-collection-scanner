@@ -43,6 +43,17 @@ import dev.edulpn.cardscanner.domain.collection.MigrationCheckpoint
 import dev.edulpn.cardscanner.domain.collection.MoveCopies
 import dev.edulpn.cardscanner.domain.collection.RemoveCopies
 import dev.edulpn.cardscanner.domain.collection.ReturnToOrigin
+import dev.edulpn.cardscanner.domain.catalog.OracleId
+import dev.edulpn.cardscanner.domain.collection.CardLookup
+import dev.edulpn.cardscanner.domain.collection.ContainerId
+import dev.edulpn.cardscanner.domain.collection.CopiesNeedingAttention
+import dev.edulpn.cardscanner.features.attention.NeedsAttentionViewModel
+import dev.edulpn.cardscanner.features.card.CardViewModel
+import dev.edulpn.cardscanner.features.changes.HistoryViewModel
+import dev.edulpn.cardscanner.features.changes.UndoViewModel
+import dev.edulpn.cardscanner.features.collection.ContainerViewModel
+import dev.edulpn.cardscanner.features.deck.DeckViewModel
+import dev.edulpn.cardscanner.features.deck.FillMissingViewModel
 import dev.edulpn.cardscanner.features.catalog.CatalogViewModel
 import dev.edulpn.cardscanner.features.search.CardSearchViewModel
 import kotlinx.coroutines.CoroutineDispatcher
@@ -90,6 +101,8 @@ private val domainModule = module {
     factoryOf(::ManageSlots)
     factoryOf(::CheckDeck)
     factoryOf(::ApplyScryfallMigrations)
+    factoryOf(::CardLookup)
+    factoryOf(::CopiesNeedingAttention)
 }
 
 private fun dataModule(config: AppConfig) = module {
@@ -126,4 +139,18 @@ private fun dataModule(config: AppConfig) = module {
 private val featuresModule = module {
     viewModelOf(::CatalogViewModel)
     viewModel { CardSearchViewModel(search = get(), debounce = 250.milliseconds) }
+    viewModelOf(::UndoViewModel)
+    viewModelOf(::HistoryViewModel)
+    viewModelOf(::NeedsAttentionViewModel)
+    // Navigation arguments arrive as Koin parameters (spec §4.3).
+    viewModel { (containerId: String) ->
+        ContainerViewModel(ContainerId(containerId), get(), get(), get(), get(), get(), get(), get())
+    }
+    viewModel { (deckId: String) ->
+        DeckViewModel(ContainerId(deckId), get(), get(), get(), get(), get(), get(), get(), get())
+    }
+    viewModel { (deckId: String) -> FillMissingViewModel(ContainerId(deckId), get(), get(), get()) }
+    viewModel { (oracleId: String, contextContainerId: String?) ->
+        CardViewModel(OracleId(oracleId), contextContainerId?.let(::ContainerId), get(), get(), get(), get(), get(), get(), get())
+    }
 }

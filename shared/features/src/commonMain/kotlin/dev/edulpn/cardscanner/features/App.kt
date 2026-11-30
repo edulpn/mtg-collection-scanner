@@ -32,7 +32,7 @@ fun App() {
 @Composable
 private fun AppNavHost(catalogStatus: CatalogStatus, onSyncNow: () -> Unit) {
     val navController = rememberNavController()
-    NavHost(navController = navController, startDestination = SearchRoute) {
+    NavHost(navController = navController, startDestination = SearchRoute()) {
         composable<SearchRoute> {
             CardSearchScreen(
                 viewModel = koinViewModel(),

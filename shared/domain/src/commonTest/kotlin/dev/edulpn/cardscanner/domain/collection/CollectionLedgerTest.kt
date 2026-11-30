@@ -9,6 +9,7 @@ import dev.edulpn.cardscanner.testing.SequentialIds
 import dev.edulpn.cardscanner.testing.aCopy
 import dev.edulpn.cardscanner.testing.aFolder
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -122,5 +123,28 @@ class CollectionLedgerTest {
 
         assertEquals(1, store.commits)
         assertEquals(store.state, ledger.current())
+    }
+
+    @Test
+    fun committedBatchesArePublishedInOrder() = runTest {
+        val seen = mutableListOf<String>()
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { ledger.committed.collect { seen += it.label } }
+
+        val add = ledger.commit("Add Sol Ring") { listOf(CopyAdded(sol)) }!!
+        ledger.undo(add.id)
+        runCurrent()
+        job.cancel()
+
+        assertEquals(listOf("Add Sol Ring", "Undo: Add Sol Ring"), seen)
+    }
+
+    @Test
+    fun undoingAnUndoIsARedo() = runTest {
+        val add = ledger.commit("Add Sol Ring") { listOf(CopyAdded(sol)) }!!
+        val undo = ledger.undo(add.id)
+        val redo = ledger.undo(undo.id)
+
+        assertEquals("Redo: Add Sol Ring", redo.label)
+        assertEquals("Undo: Add Sol Ring", ledger.undo(redo.id).label)
     }
 }

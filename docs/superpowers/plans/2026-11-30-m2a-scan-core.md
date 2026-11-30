@@ -31,8 +31,10 @@ Each of these was open when the plan was written. The reason is recorded so a re
 | `:shared:platform` and `FilePicker` | **`:shared:platform` is created in M2b for the camera, the text reader and (M3) the art embedder. `FilePicker` stays in `:shared:features` and the Storage Access Framework code in `:shared:data`.** Spec §4.4 is updated in the same PR as this plan. | The module's job is to keep CameraX, ML Kit and LiteRT out of the data layer. File picking is storage: `AndroidBackupFolder` implements domain ports like the database drivers beside it, and `FilePicker` is a screen's own callback. Moving them would add a `features → platform` dependency and churn for no gain. |
 | Checking on real hardware | The owner's Pixel 10 Pro over adb, driven by Claude, with the owner at the stand, **for M2b and M2c, while those plans are written and when they are executed.** M2a's manual flows run on the project emulator. | The owner's answers (2026-11-30). Nothing in M2a touches a camera. The work emulator and the work device are never used. |
 | Where `ScanReading` lives | `domain.scan`, not `:shared:recognition`. | `:shared:features` depends on the domain only (§4.2). The resolver produces the domain's type, the way `DefaultCardSearchRepository` implements a domain port with the name matcher. |
-| When a card is accepted without asking | In two cases: **the collector line names a printing and the name agrees with it**, or **the name is read exactly and only one printing fits what was read.** Everything else needs review, best guesses first. | §5.6 calls a collector line plus a matching name "nearly conclusive". A name alone can't choose between a card's printings, and a collector line alone is one misread digit from another card, so accepting either would break the ≤ 1 % wrong-printing target (§5.9). M3's art clue is what lifts those two cases over the threshold. |
-| Scoring | `score = 0.4 × name agreement + 0.6 × collector agreement`, accepted at 0.85. A printing in the set that was read, but not at the number, gets 0.5 collector agreement. | §5.6 asks for weights per clue type. With these, neither clue alone can reach the threshold (0.4 and 0.6), both together can (1.0), and a name that only loosely fits (below about 0.63) can't ride on a collector line. They are constructor parameters, tuned against recorded fixtures in M2b and again when art arrives. |
+| When a card is accepted without asking | In two cases: **the collector line names a printing of the card the name fits best**, or **the name is read exactly and only one printing fits what was read.** Everything else needs review, best guesses first. | §5.6 calls a collector line plus a matching name "nearly conclusive". A name alone can't choose between a card's printings, and a collector line alone is one misread digit from another card, so accepting either would break the ≤ 1 % wrong-printing target (§5.9). M3's art clue is what lifts those two cases over the threshold. |
+| A collector line that names another card than the name does | It counts as half support (0.5), and so does the name's own card; the card goes to review with both offered. "Another card" means the name's best candidate is a different card by more than 0.05. | Sets number their cards alphabetically within a colour, so a number one digit off usually names a neighbour whose name is similar ("Talisman of Conviction" next to "Talisman of Creativity"). A loosely matching name must not confirm that neighbour. |
+| A collector number read without its set | Half support for the printing with that number; never enough to accept. | Much-reprinted cards have printings a digit apart (Lightning Bolt is 146 in one core set and 149 in the next), and without the set nothing cross-checks the number. |
+| Scoring | `score = 0.4 × name agreement + 0.6 × collector agreement`, accepted at 0.85. Collector agreement is 1.0, 0.5 for half support (the two rows above, and a printing in the set that was read but not at the number), or 0. | §5.6 asks for weights per clue type. With these, neither clue alone can reach the threshold (0.4 and 0.6), both together can (1.0), and a name that only loosely fits (below about 0.63) can't ride on a collector line. They are constructor parameters, tuned against recorded fixtures in M2b and again when art arrives. |
 | The text reader's confidence | A floor, not a factor: a clue the reader was less than 0.5 sure of counts as missing. | Text agreement (§5.4) already lowers a clue's confidence when a burst's frames disagree. Multiplying scores by an engine's raw confidence would tie the threshold to numbers nobody has measured yet. |
 | Checking set codes | The parser is built from the installed catalog's set codes, like the name matcher is built from its names. | It tells the set code from an artist's name that spells one, and lets `M0M` be read as `MOM`. A misread that fits two sets is left out rather than guessed. |
 | What a localized printing is | A row keyed by **catalog printing and language**. The copy keeps pointing at the catalog's printing. | §5.7 could be read as the copy pointing at Scryfall's localized card. That id isn't in the catalog, so every screen, price, legality check and Scryfall migration would see the copy as a deleted printing. |
@@ -40,8 +42,10 @@ Each of these was open when the plan was written. The reason is recorded so a re
 | Where localized printings are stored | `collection.db`, a new table, **schema 2** with the project's first migration. | §5.7 says so, and the reason holds: `catalog.db` is replaced wholesale on every refresh, while this must survive refreshes and travel with backups. A restore copies the table too. |
 | When localized printings are fetched | As the last step of the card-data sync (launch, "Sync now", the 12-hour worker), at most 50 a run. A card Scryfall doesn't have is remembered and asked about again after 7 days. | 50 requests at one a second fit the worker's time with room to spare. Scryfall adds a set's other languages over its first weeks, so "not there" can't be final. M2b can also call the use case right after a scan. |
 | Cards that aren't on a deck's list (§6.5) | A deck that has **missing entries when the session starts** is being built against a list: the first scanned card no missing entry wants raises the question, once. A deck without missing entries takes every card into its main zone. | The spec says "if the deck came from an imported list", but nothing records where a list came from, and lists are also typed in by hand. Without this rule, scanning a pile into a new empty deck would ask about its first card. |
-| "Already logged" | Decks only. It moves the best copy that no deck holds: the scanned printing before another printing of the card, Unsorted before a folder, the newest first. With none, it creates one and says so. | §6.4, read in that order. Language and finish don't take part: finish isn't known at scan time. |
+| "Already logged" | Decks only. Each scan stands for one copy. A copy of the card already in the target deck is that copy, and nothing changes. Otherwise it moves the best copy that no deck holds: the scanned printing before another printing of the card, Unsorted before a folder, the newest first. With none, it creates one and says so. A copy that one scan of the session accounted for is never used for another. | §6.4, read in that order ("not in another deck" leaves the target deck's own copies in play). Without the first rule, scanning a pile again after the app was killed would add every card a second time; without the last, two copies of a card in one pile would resolve to the same copy. Language and finish don't take part: finish isn't known at scan time. |
 | Correcting a scanned card | A new copy changing to another printing of the same card is an edit, so its condition and notes stay. Anything else (another card, or a copy "Already logged" moved) is undone and committed again. | An edit can't turn a copy into another card (M1a's rule), and a moved copy that turns out wrong must go back where it was. Each step is its own batch, so History shows what happened. |
+| Voting across a burst's frames | Frames vote for what they say (the card, or the parsed set, number and language), not for their exact text. | Three frames that read "Lightning Bolt R", "Lightning Bolt" and "Lightning Bolt 8" agree. Compared as text they would be three disagreeing votes, and the clue would fall under the confidence floor. |
+| A scan undone from another screen | The tray lets go of it: undoing the item just removes it, and choosing a card commits it afresh. | History and the app's Undo snackbar can undo a scan's batch behind the tray's back. Without this the item could be neither undone, corrected nor discarded. |
 | A commit that fails while scanning | The card stays in the tray as needs review with the reason; scanning goes on. | §11.1: scanning never blocks on an error. Choosing the card tries again. |
 | The needs-review inbox | Lives as long as the session. | §5.8 asks for "a session inbox". Surviving a killed app needs the photos and candidates on disk; that is in the backlog. |
 | `Capture` in the trigger | A state the trigger stays in until the caller reports the burst finished; then a cooldown during which frames are ignored. | The burst changes exposure three times, which looks like motion. Without the hold, every capture would trigger another. |
@@ -50,9 +54,10 @@ Each of these was open when the plan was written. The reason is recorded so a re
 | The prototype branch | Kept as `scratch/m2a-prototype`: one commit per task, in task order, holding exactly this plan's code. | The owner's request (2026-11-30). An executor may cherry-pick a task's commit instead of retyping its code; see **Execution**. |
 
 **How this plan's code was checked.** Every code block below was built in a throwaway worktree on top of `main` (`dc7d0e6`) before the plan was written, and the blocks are taken from that branch's commits by a script, so they can't differ from what was built.
-- `./gradlew check :androidApp:assembleDebug` passed on the finished branch: 496 JVM tests, 367 iOS simulator tests, the Koin check and lint.
-- `./gradlew jvmTest :androidApp:testDebugUnitTest` passed at each of the eleven commits in order (331, 347, 360, 377, 396, 416, 436, 467, 475, 496 and 496 JVM tests).
-- On the project emulator the build was installed over the M1c build: `collection.db` went from schema 1 to schema 2 with its three copies and eleven batches intact, and `PRAGMA integrity_check` said `ok`. With the copies' language set to German, the launch sync fetched three localized printings from Scryfall ("Blitzschlag", "Schwerter zu Pflugscharen", "Shiko und Narset, vereint").
+- `./gradlew check :androidApp:assembleDebug` passed on the finished branch: 515 JVM tests, 386 iOS simulator tests, the Koin check and lint.
+- `./gradlew jvmTest :androidApp:testDebugUnitTest` passed at each of the eleven commits in order (331, 347, 360, 378, 397, 419, 449, 484, 492, 515 and 515 JVM tests).
+- A main-model reviewer then read the plan and probed the prototype with throwaway tests. Its ten findings (one blocking: a number one digit off could bring in the neighbouring card) were fixed in the prototype, with tests, before this version of the plan was generated.
+- On the project emulator the prototype was installed over the M1c build: `collection.db` went from schema 1 to schema 2 with its three copies and eleven batches intact, and `PRAGMA integrity_check` said `ok`. With the copies' language set to German, the launch sync fetched three localized printings from Scryfall ("Blitzschlag", "Schwerter zu Pflugscharen", "Shiko und Narset, vereint"). The finished build, with the review fixes, was installed again: a copy set to French got "Foudre", and one set to Latin was recorded as a card Scryfall doesn't have.
 - Not run: restoring an M1c backup through the app's own screens on the new build (the JVM test `aBackupFromSchemaOneIsMigratedAndRestored` covers the logic), Android's own backup and restore across the schema change, and the scheduled worker. Task 11's manual flows cover them.
 
 So a block that doesn't compile during execution means `main` moved or a step was skipped, not that the plan guessed an API.
@@ -75,10 +80,10 @@ So a block that doesn't compile during execution means `main` moved or a step wa
 
 The failures most likely to hurt someone using this, and where each is pinned down. A reviewer should look hardest here.
 
-1. **A misread that lands on a real card.** One wrong digit in a collector number names another card; a name one letter off can be another card's name. Neither may be committed without asking. Tests: `aCollectorLineAloneIsNotEnoughToAccept`, `whenTheCluesDisagreeBothCardsAreOffered`, `aMisreadNameOfACardPrintedOnceIsNotAccepted`, `twoCardsWhoseNamesFitEquallyWellAreNeverAccepted`, `theNameMustAgreeWellEnoughWithTheCollectorLine`, `aSetTheCardIsNotInIsAContradictionNotAConfirmation` (Task 7); `aMisreadThatCouldBeTwoSetsIsLeftOut`, `anArtistNameThatSpellsASetCodeIsNotTheSet` (Task 4).
-2. **A card counted twice, or lost, when something fails mid-scan.** A failed write, two scans arriving together, or an undo blocked by a change made elsewhere must leave the tray saying exactly what is in the collection. Tests: `aCommitThatFailsLeavesTheCardForReviewAndScanningGoesOn`, `scansArrivingTogetherAreAllCommitted`, `anUndoBlockedByALaterChangeKeepsTheItem`, `aCorrectionBlockedPartWayKeepsExactlyTheBatchesThatStand` (Task 8); `anAlreadyLoggedCardIsMovedNotCounted`, `copiesInAnyDeckAreLeftAloneAndANewCopyIsMarkedAddedAsNew`, `undoingAScanPutsEverythingBack` (Task 6).
+1. **A misread that lands on a real card.** One wrong digit in a collector number names another card, often a neighbour with a similar name; a name one letter off can be another card's name. Neither may be committed without asking. Tests: `aNumberOneDigitOffNeverBringsInTheNeighbouringCard`, `aMisreadNameAndAMisreadNumberTogetherAreNotAccepted`, `aNumberWithoutItsSetNeverPicksAPrintingByItself`, `aCollectorLineAloneIsNotEnoughToAccept`, `whenTheCluesDisagreeBothCardsAreOffered`, `aMisreadNameOfACardPrintedOnceIsNotAccepted`, `twoCardsWhoseNamesFitEquallyWellAreNeverAccepted`, `theNameMustAgreeWellEnoughWithTheCollectorLine`, `aSetTheCardIsNotInIsAContradictionNotAConfirmation` (Task 7); `aMisreadThatCouldBeTwoSetsIsLeftOut`, `anArtistNameThatSpellsASetCodeIsNotTheSet`, `anArtistNameThatEndsLikeALanguageIsNotASetGluedToIt` (Task 4).
+2. **A card counted twice, or lost, when something fails mid-scan.** A failed write, two scans arriving together, or an undo blocked by a change made elsewhere must leave the tray saying exactly what is in the collection. Tests: `aCommitThatFailsLeavesTheCardForReviewAndScanningGoesOn`, `scansArrivingTogetherAreAllCommitted`, `anUndoBlockedByALaterChangeKeepsTheItem`, `aCorrectionBlockedPartWayKeepsExactlyTheBatchesThatStand`, `aCardUndoneFromAnotherScreenCanStillBeClearedOrCorrected`, `scanningTheSamePileAgainInANewSessionAddsNothing`, `twoCopiesOfACardInOnePileAreTwoDifferentCopies` (Task 8); `anAlreadyLoggedCardIsMovedNotCounted`, `aCardTheDeckAlreadyHoldsIsAlreadyThere`, `aCopyStandsForOneScanOnly`, `copiesInAnyDeckAreLeftAloneAndANewCopyIsMarkedAddedAsNew`, `undoingAScanPutsEverythingBack` (Task 6).
 3. **Updating the app over a collection made by an older build.** This is the first change to `collection.db`'s schema. The collection must open with everything in it, and a backup made before the update must still restore. Tests: `aSchemaOneDatabaseOpensWithItsDataAndGainsLocalizedPrintings`, `openingItASecondTimeChangesNothing`, `aBackupFromSchemaOneIsMigratedAndRestored`, `localizedPrintingsTravelWithTheBackup` (Task 9); manual flows 1 to 3 (Task 11).
-4. **Scryfall failing, or not having the card, while localized printings are fetched.** A dropped connection must keep what was already fetched and must never be recorded as "Scryfall doesn't have it"; a card that really isn't there must not be asked for on every sync. Tests: `aFailurePartWayKeepsWhatWasFetchedAndIsThrown`, `aCardScryfallDoesNotHaveIsRememberedAndAskedAboutAgainAfterAWeek`, `aRunStopsAtItsLimitAndTheNextRunCarriesOn` (Task 10); `otherFailuresAreNotMistakenForAMissingCard`, `anAnswerInAnotherLanguageOrWithABadIdCountsAsMissing` (Task 10); `aLocalizedFailureLeavesTheOtherOutcomesStandingAndAsksForARetry` (Task 10).
+4. **Scryfall failing, or not having the card, while localized printings are fetched.** A dropped connection must keep what was already fetched and must never be recorded as "Scryfall doesn't have it"; a card that really isn't there must not be asked for on every sync. One printing that fails every time must not hold up the others. Tests, all in Task 10: `aFailurePartWayKeepsWhatWasFetchedAndIsThrown`, `onePrintingThatKeepsFailingDoesNotHoldUpTheOnesAfterIt`, `aRunGivesUpAfterThreeFailuresInARow`, `aCardScryfallDoesNotHaveIsRememberedAndAskedAboutAgainAfterAWeek`, `aRunStopsAtItsLimitAndTheNextRunCarriesOn`, `otherFailuresAreNotMistakenForAMissingCard`, `anAnswerInAnotherLanguageOrWithABadIdCountsAsMissing`, `aLocalizedFailureLeavesTheOtherOutcomesStandingAndAsksForARetry`.
 5. **The trigger firing twice for one card, or not at all.** The burst's own exposure changes look like motion, lamp flicker sits between the thresholds, and a second card can land during the cooldown. Tests: `theBurstsOwnFlickerIsNotMistakenForACard`, `noiseBetweenTheTwoThresholdsNeverStartsMotion`, `aCardArrivingDuringTheCooldownIsStillCaptured`, `aSecondPressDuringACaptureTakesNoSecondPicture`, `framesAreIgnoredUntilTheCaptureIsReportedFinished` (Task 3). The sequences are written by hand; M2c replays recorded ones.
 
 ---
@@ -95,8 +100,8 @@ The failures most likely to hurt someone using this, and where each is pinned do
 | 4 The collector-line parser | — | `recognition/clues/CollectorLineParser.kt` |
 | 5 Text agreement and the name clue | — | `recognition/clues/TextAgreement.kt`, `NameClue.kt` |
 | 6 Scan readings and `CommitScan` | — | `domain/scan/ScanReading.kt`, `CommitScan.kt` |
-| 7 The resolver | 1, 4, 5, 6 | `recognition/resolver/` |
-| 8 The scan session | 6 | `domain/scan/ScanTray.kt`, `ScanSession.kt` |
+| 7 The resolver | 1, 4, 5, 6 | `recognition/resolver/`, `recognition/clues/BurstReadings.kt` |
+| 8 The scan session | 6 | `domain/scan/ScanTray.kt`, `ScanSession.kt`, `domain/collection/CollectionLedger.kt` |
 | 9 Localized printings in `collection.db` | — | `domain/catalog/LocalizedPrinting.kt`, `Collection.sq`, `collectionSqldelight/` (migration, snapshot), `data/collection/SqlLocalizedPrintingStore.kt`, `data/backup/SqlBackupArchive.kt`, `testing/LocalizedFakes.kt` |
 | 10 Fetching localized printings during sync | 1, 9 | `data/scryfall/` (`ScryfallClient`, `ScryfallDtos`), `data/collection/ScryfallLocalizedPrintingSource.kt`, `domain/sync/`, `features` (`CatalogViewModelTest`), `app/AppModules.kt` |
 | 11 Koin wiring and the upgrade flows | 6, 8, 9, 10 | `app/AppModules.kt` |
@@ -182,6 +187,7 @@ shared/domain/src/commonMain/kotlin/dev/edulpn/cardscanner/domain/
     scan/CommitScan.kt                 ScanIntent, OffListChoice, CommitScan                        (Task 6)
     scan/ScanTray.kt                   TrayItemId, TrayStatus, TrayItem, ScanSessionState           (Task 8)
     scan/ScanSession.kt                StartScanSession, ScanSession                                (Task 8)
+    collection/CollectionLedger.kt     + wasUndone                                                  (Task 8)
     sync/ResolveLocalizedPrintings.kt  fetches the localized printings still pending                (Task 10)
     sync/SyncCardData.kt               + the localized step and its outcome                         (Task 10)
 shared/recognition/src/commonMain/kotlin/dev/edulpn/cardscanner/recognition/
@@ -192,6 +198,7 @@ shared/recognition/src/commonMain/kotlin/dev/edulpn/cardscanner/recognition/
     clues/CollectorLineParser.kt       CollectorClue, CollectorLineParser                           (Task 4)
     clues/TextAgreement.kt             TextReading, TextAgreement                                   (Task 5)
     clues/NameClue.kt                  NameCandidate, NameClue, NameClueReader                      (Task 5)
+    clues/BurstReadings.kt             a burst's frames vote for a name clue and a collector clue   (Task 7)
     resolver/Clues.kt                  ArtMatch, ArtClue (seam), Clues                              (Task 7)
     resolver/Resolver.kt               clues → ScanReading                                          (Task 7)
 shared/data/src/commonMain/
@@ -1150,10 +1157,10 @@ Turns the text a text reader finds at a card's bottom left into a `CollectorClue
 
 **Rules these encode:**
 - **Two layouts.** From 2014: `100/269 R` over `M15 • EN`. From 2023: `C 0100` over `MOM • EN`. The number is reported without leading zeros and without the set's card count, which is how Scryfall writes it.
-- **The set code is the word right before the language.** That tells it from an artist's name that happens to spell a set code. It must be one of the catalog's set codes.
+- **The set code is the word right before the language.** That tells it from an artist's name that happens to spell a set code. It must be one of the catalog's set codes, or a misreading of exactly one of them; in that position even a word that could pass for a number (`5LD`) is the set.
 - **Look-alike characters are put right where that gives exactly one reading:** `O`, `I`, `l`, `S`, `B` as digits in a number; `0`, `1`, `5`, `8` as letters in a set code. A set-code misread that fits two known sets is left out.
 - **A token that still has a letter after the swap isn't a number** (`D0M` is not `00m`).
-- **The dot between set and language can be anything or nothing:** a foil card has a star there, and a text reader may drop it and read `DOMEN`.
+- **The dot between set and language can be anything or nothing:** a foil card has a star there, and a text reader may drop it and read `DOMEN`. A word is split that way only when no language stands by itself in the text, or an artist called Allen would be the set `ALL` in `EN`.
 - **Printed language codes aren't always Scryfall's:** `JP` is `ja`, `SP` is `es`, `CS` is `zhs`, `CT` is `zht`, `KR` is `ko`.
 - **The rarity letter is the one next to the number.** `L` (basic lands) is common, as Scryfall files it. `T` (tokens) is no rarity.
 - **Any part may be missing.** With no set code, number or language at all, there is no clue.
@@ -1175,7 +1182,7 @@ import kotlin.test.assertNull
 
 class CollectorLineParserTest {
     private val parser = CollectorLineParser(
-        listOf("m15", "dom", "znr", "mom", "fdn", "war", "one", "2x2", "40k", "plst", "sld").map(SetCode::of).toSet(),
+        listOf("m15", "dom", "znr", "mom", "fdn", "war", "one", "2x2", "40k", "plst", "sld", "all", "rav").map(SetCode::of).toSet(),
     )
 
     private fun clue(set: String?, number: String?, language: String?, rarity: Rarity?, confidence: Double = 1.0) = CollectorClue(
@@ -1243,6 +1250,14 @@ class CollectorLineParserTest {
         assertEquals(clue("war", "100", "en", Rarity.UNCOMMON), parser.parse("100/264 U\nWAR • EN ✎ Dom One"))
         // Even when the artist's name comes first in what was read.
         assertEquals(SetCode.of("znr"), parser.parse("ONE 200/280 C\nZNR • EN")?.setCode)
+    }
+
+    @Test
+    fun anArtistNameThatEndsLikeALanguageIsNotASetGluedToIt() {
+        // "ALLEN" is the set ALL followed by EN, and "RAVEN" is RAV followed by EN; the misread set codes still win.
+        assertEquals(clue("mom", "100", "en", Rarity.COMMON), parser.parse("C 0100\nM0M • EN ✎ Allen Williams"))
+        assertEquals(clue("sld", "1", "en", Rarity.SPECIAL), parser.parse("S 0001\n5LD • EN ✎ Raven Mimura"))
+        assertEquals(SetCode.of("mom"), parser.parse("C 0100\nMOM • EN ✎ Allen Williams")?.setCode)
     }
 
     @Test
@@ -1384,20 +1399,25 @@ class CollectorLineParser(knownSetCodes: Set<SetCode>) {
     private fun findSetAndLanguage(tokens: List<Token>): SetAndLanguage {
         val pairs = tokens.zipWithNext().filter { (first, second) -> first.line == second.line && second.text in PRINTED_LANGUAGES }
         pairs.firstOrNull { (first, _) -> first.text in known }?.let { (first, second) -> return SetAndLanguage(first, first.text, second) }
-        // The dot between them was lost and the two were read as one word: "DOMEN".
-        tokens.firstOrNull { it.text.length > 2 && it.text.takeLast(2) in PRINTED_LANGUAGES && it.text.dropLast(2) in known }
-            ?.let { return SetAndLanguage(it, it.text.dropLast(2), it) }
-        pairs.firstOrNull { (first, _) -> fuzzySet(first.text) != null }
-            ?.let { (first, second) -> return SetAndLanguage(first, fuzzySet(first.text), second) }
-
+        // Right before the language, a word is the set code even if it could also pass for a number ("5LD").
+        pairs.firstOrNull { (first, _) -> fuzzySet(first.text, mayLookLikeANumber = true) != null }
+            ?.let { (first, second) -> return SetAndLanguage(first, fuzzySet(first.text, mayLookLikeANumber = true), second) }
         val languageToken = tokens.firstOrNull { it.text in PRINTED_LANGUAGES }
+        if (languageToken == null) {
+            // The dot between them was lost and the two were read as one word: "DOMEN". Only when no language
+            // stands by itself, or an artist's name would do: "Allen" is the set ALL followed by EN.
+            tokens.firstOrNull { it.text.length > 2 && it.text.takeLast(2) in PRINTED_LANGUAGES && it.text.dropLast(2) in known }
+                ?.let { return SetAndLanguage(it, it.text.dropLast(2), it) }
+        }
+
         val setToken = tokens.firstOrNull { it.text in known } ?: tokens.firstOrNull { it !== languageToken && fuzzySet(it.text) != null }
         return SetAndLanguage(setToken, setToken?.let { if (it.text in known) it.text else fuzzySet(it.text) }, languageToken)
     }
 
     /** A known set code that [token] is a plausible misreading of: same length, differing only in look-alike characters. */
-    private fun fuzzySet(token: String): String? {
-        if (token.length !in 3..6 || token in PRINTED_LANGUAGES || numberOf(token) != null) return null
+    private fun fuzzySet(token: String, mayLookLikeANumber: Boolean = false): String? {
+        if (token.length !in 3..6 || token in PRINTED_LANGUAGES) return null
+        if (!mayLookLikeANumber && numberOf(token) != null) return null
         return bySkeleton[skeleton(token)]
     }
 
@@ -1454,7 +1474,7 @@ class CollectorLineParser(knownSetCodes: Set<SetCode>) {
 - [ ] **Step 4: Run the test to see it pass**
 
 Run: `./gradlew :shared:recognition:jvmTest --tests '*CollectorLineParserTest*' --console=plain`
-Expected: BUILD SUCCESSFUL, 17 tests.
+Expected: BUILD SUCCESSFUL, 18 tests.
 
 - [ ] **Step 5: Run every unit test, then commit**
 
@@ -1494,6 +1514,7 @@ A burst gives up to three readings of the same region. `TextAgreement` picks the
 - **A name's score is how close the text is to the card's name,** by edit distance on the matcher's keys: 1.0 is exact. This is not the matcher's own score, which favours prefixes for search-as-you-type and would rate half a name too highly.
 - **Stray characters after the name are dropped.** A name bar ends in the mana cost, which a text reader returns as a short word or two. Up to three trailing words of at most two characters are dropped, each costing 0.005, so the name read in full still ranks first.
 - **Only the first line is the name.**
+- **Readings are the same when their key is the same,** and the default key is the text itself, which is too strict for a burst: stray characters differ from frame to frame. The functions that make a burst's frames vote for the card they name and for the collector line they parse are in Task 7 (`BurstReadings.kt`), because they need this task and Task 4.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1836,7 +1857,7 @@ The domain's side of a scan: what recognition hands over (`ScanReading`), and th
   - `fun Printing.defaultFinish(): Finish`
   - `enum class ScanIntent { NEW_CARDS, ALREADY_LOGGED }`, `enum class OffListChoice { ADD_TO_MAIN, SEND_HOME }`
   - `class CommitScan(ledger: CollectionLedger, clock: Clock, ids: IdGenerator)` with
-    `suspend operator fun invoke(target: ContainerId, intent: ScanIntent, request: CommitScan.Request, offList: OffListChoice? = OffListChoice.ADD_TO_MAIN): CommitScan.Outcome`
+    `suspend operator fun invoke(target: ContainerId, intent: ScanIntent, request: CommitScan.Request, offList: OffListChoice? = OffListChoice.ADD_TO_MAIN, claimed: Set<CopyId> = emptySet()): CommitScan.Outcome`
   - `CommitScan.Request(printing: Printing, finish: Finish = printing.defaultFinish(), language: Language = printing.language)`
   - `CommitScan.Outcome`: `Committed(batch: Batch, copyId: CopyId, containerId: ContainerId, kind: Kind)`, `AlreadyThere(copyId, containerId)`, `NotOnList`
   - `enum class CommitScan.Kind { CREATED, MOVED, ADDED_AS_NEW }`
@@ -1844,9 +1865,13 @@ The domain's side of a scan: what recognition hands over (`ScanReading`), and th
 **Rules these encode:**
 - **One scan is one batch,** labelled "Scan <card name>", so it can be undone on its own (§5.8, §6.6).
 - **New cards:** a new copy in the target. In a deck it fills a matching missing slot, and its origin is the deck's home (§6.2).
-- **Already logged** (decks only): move the best copy no deck holds. That is one of the scanned printing before any other printing of the card, in Unsorted before a folder, the newest first. With none, create a copy and report `ADDED_AS_NEW`. Either way nothing is counted twice (§6.4).
+- **Already logged** (decks only): each scan stands for one copy the collection already has (§6.4).
+  - A copy of the card already in the target deck is that copy: `AlreadyThere`, no batch. So a pile scanned a second time adds nothing.
+  - Otherwise move the best copy no deck holds: one of the scanned printing before any other printing of the card, in Unsorted before a folder, the newest first.
+  - With none, create a copy and report `ADDED_AS_NEW`.
+  - `claimed` lists the copies earlier scans of the session already stand for; they are skipped, so two copies of a card in one pile are two different copies.
 - **A card no missing slot wants is "not on the list"** (§6.5). With `offList = null` nothing is written and the outcome is `NotOnList`, so the session can ask once. `ADD_TO_MAIN` puts it in the deck's main zone; `SEND_HOME` puts it in the deck's home container instead.
-- **A copy "Already logged" finds already in place** changes nothing: `AlreadyThere`, no batch.
+- **A copy "Already logged" would move to where it already is** (a card not on the list, sent to the deck's home, found in that home) changes nothing either: `AlreadyThere`, no batch.
 - **The finish defaults to nonfoil** when the printing has it, else its first finish; the user picks the real one in the tray (§3: no automatic foil detection). A finish the printing doesn't have is refused by the domain (§6.2).
 - **The language read off the card is recorded on the copy;** the printing stays the catalog's (§5.7).
 
@@ -2078,9 +2103,10 @@ class CommitScanTest {
             CopyAdded(aCopy(3, printing = sol, createdAt = at(200))),
         )
 
+        // Three physical cards: each scan passes on the copies the earlier ones stand for, as the session does.
         val first = commitScan(deck.id, ScanIntent.ALREADY_LOGGED, CommitScan.Request(sol)) as Outcome.Committed
-        val second = commitScan(deck.id, ScanIntent.ALREADY_LOGGED, CommitScan.Request(sol)) as Outcome.Committed
-        val third = commitScan(deck.id, ScanIntent.ALREADY_LOGGED, CommitScan.Request(sol)) as Outcome.Committed
+        val second = commitScan(deck.id, ScanIntent.ALREADY_LOGGED, CommitScan.Request(sol), claimed = setOf(first.copyId)) as Outcome.Committed
+        val third = commitScan(deck.id, ScanIntent.ALREADY_LOGGED, CommitScan.Request(sol), claimed = setOf(first.copyId, second.copyId)) as Outcome.Committed
 
         assertEquals(listOf(CopyId("copy-3"), CopyId("copy-2"), CopyId("copy-1")), listOf(first.copyId, second.copyId, third.copyId))
     }
@@ -2097,6 +2123,45 @@ class CommitScanTest {
     }
 
     @Test
+    fun aCardTheDeckAlreadyHoldsIsAlreadyThere() = runTest {
+        seedContainers()
+        seed(
+            CopyAdded(aCopy(1, printing = sol, containerId = deck.id)),
+            SlotAdded(aSlot(1, deck.id, sol.oracleId)),
+            SlotFilled(SlotId("slot-1"), CopyId("copy-1")),
+            CopyAdded(aCopy(2, printing = sol)),
+        )
+        val commitsBefore = store.commits
+
+        // The pile is scanned again in a new session: the deck's own copy is the card, not the spare in Unsorted.
+        val outcome = commitScan(deck.id, ScanIntent.ALREADY_LOGGED, CommitScan.Request(sol), offList = null)
+
+        assertEquals(Outcome.AlreadyThere(CopyId("copy-1"), deck.id), outcome)
+        assertEquals(commitsBefore, store.commits)
+    }
+
+    @Test
+    fun aCopyStandsForOneScanOnly() = runTest {
+        seedContainers()
+        seed(
+            CopyAdded(aCopy(1, printing = sol, containerId = deck.id)),
+            SlotAdded(aSlot(1, deck.id, sol.oracleId)),
+            SlotFilled(SlotId("slot-1"), CopyId("copy-1")),
+            CopyAdded(aCopy(2, printing = sol)),
+        )
+
+        // The second physical Sol Ring: the deck's copy is spoken for, so the spare is moved in.
+        val second = commitScan(deck.id, ScanIntent.ALREADY_LOGGED, CommitScan.Request(sol), claimed = setOf(CopyId("copy-1"))) as Outcome.Committed
+        // The third: both are spoken for, so it is new.
+        val third = commitScan(deck.id, ScanIntent.ALREADY_LOGGED, CommitScan.Request(sol), claimed = setOf(CopyId("copy-1"), CopyId("copy-2"))) as Outcome.Committed
+
+        assertEquals(Kind.MOVED, second.kind)
+        assertEquals(CopyId("copy-2"), second.copyId)
+        assertEquals(Kind.ADDED_AS_NEW, third.kind)
+        assertEquals(3, ledger.current().copies.size)
+    }
+
+    @Test
     fun copiesInAnyDeckAreLeftAloneAndANewCopyIsMarkedAddedAsNew() = runTest {
         seedContainers()
         seed(
@@ -2108,7 +2173,8 @@ class CommitScanTest {
             SlotFilled(SlotId("slot-2"), CopyId("copy-2")),
         )
 
-        val outcome = commitScan(deck.id, ScanIntent.ALREADY_LOGGED, CommitScan.Request(sol)) as Outcome.Committed
+        // The target deck's own copy was already scanned this session; the other deck's copy is never touched.
+        val outcome = commitScan(deck.id, ScanIntent.ALREADY_LOGGED, CommitScan.Request(sol), claimed = setOf(CopyId("copy-2"))) as Outcome.Committed
 
         val state = ledger.current()
         assertEquals(Kind.ADDED_AS_NEW, outcome.kind)
@@ -2263,9 +2329,11 @@ enum class OffListChoice {
  * Puts one scanned card into the collection as one undoable batch (spec §6.4).
  *
  * - **New cards:** a new copy is created in the target. In a deck it fills a matching missing slot.
- * - **Already logged** (decks only): the best existing copy that isn't in a deck is moved in. That is one of the same
- *   printing before any other printing of the card, in Unsorted before a folder, the most recently added first. When
- *   there is none, a new copy is created and the outcome says so.
+ * - **Already logged** (decks only): each scan stands for one copy the collection already has. A copy of the card
+ *   already in the target deck is that copy, and nothing changes. Otherwise the best copy that isn't in a deck is
+ *   moved in: one of the same printing before any other printing of the card, in Unsorted before a folder, the most
+ *   recently added first. When there is none, a new copy is created and the outcome says so. A copy stands for one
+ *   scan only: the caller passes the copies earlier scans of the session already accounted for.
  * - **A card that isn't on the deck's list** (no missing slot wants it) follows [OffListChoice]. With no choice
  *   made yet, nothing is written and the outcome is [Outcome.NotOnList], so the session can ask once.
  */
@@ -2303,15 +2371,17 @@ class CommitScan(
     }
 
     /**
-     * [offList] only matters when [target] is a deck. Pass null while the user hasn't been asked yet. Throws
-     * [CollectionError] when the target is gone, the finish isn't one the printing has, or "Already logged" is used
-     * on something other than a deck.
+     * [offList] only matters when [target] is a deck. Pass null while the user hasn't been asked yet. [claimed] only
+     * matters for "Already logged": the copies this session's earlier scans moved or found, which can't stand for
+     * another card. Throws [CollectionError] when the target is gone, the finish isn't one the printing has, or
+     * "Already logged" is used on something other than a deck.
      */
     suspend operator fun invoke(
         target: ContainerId,
         intent: ScanIntent,
         request: Request,
         offList: OffListChoice? = OffListChoice.ADD_TO_MAIN,
+        claimed: Set<CopyId> = emptySet(),
     ): Outcome {
         val printing = request.printing
         printing.requireFinish(request.finish)
@@ -2327,6 +2397,13 @@ class CommitScan(
             if (intent == ScanIntent.ALREADY_LOGGED && deck == null) {
                 throw CollectionError.InvalidOperation("\"Already logged\" scans go into a deck.")
             }
+            if (intent == ScanIntent.ALREADY_LOGGED) {
+                // Scanned again, in a later session or after the app was killed: the card is in the deck already.
+                current.copyAlreadyIn(target, printing, claimed)?.let { inDeck ->
+                    outcome = Outcome.AlreadyThere(inDeck.id, target)
+                    return@commit emptyList()
+                }
+            }
             if (deck != null && current.slotsOf(deck.id).none { it.isMissing && it.oracleId == printing.oracleId }) {
                 when (offList) {
                     null -> return@commit emptyList()
@@ -2334,7 +2411,7 @@ class CommitScan(
                     OffListChoice.ADD_TO_MAIN -> Unit
                 }
             }
-            val existing = if (intent == ScanIntent.ALREADY_LOGGED) current.bestLoggedCopy(printing) else null
+            val existing = if (intent == ScanIntent.ALREADY_LOGGED) current.bestLoggedCopy(printing, claimed) else null
             if (existing != null && existing.containerId == destination) {
                 outcome = Outcome.AlreadyThere(existing.id, destination)
                 return@commit emptyList()
@@ -2371,10 +2448,16 @@ class CommitScan(
         return if (batch != null) Outcome.Committed(batch, copyId!!, destination, kind) else outcome
     }
 
-    /** The copy "Already logged" moves: never one a deck holds (spec §6.4). */
-    private fun CollectionState.bestLoggedCopy(printing: Printing): Copy? =
+    /** A copy of the card the target deck already holds, the scanned printing first. */
+    private fun CollectionState.copyAlreadyIn(deckId: ContainerId, printing: Printing, claimed: Set<CopyId>): Copy? =
         copies.values
-            .filter { it.oracleId == printing.oracleId && containers[it.containerId] !is Container.Deck }
+            .filter { it.oracleId == printing.oracleId && it.containerId == deckId && it.id !in claimed }
+            .minWithOrNull(compareBy<Copy>({ it.printingId != printing.id }, { it.id.value }))
+
+    /** The copy "Already logged" moves: never one another deck holds (spec §6.4). */
+    private fun CollectionState.bestLoggedCopy(printing: Printing, claimed: Set<CopyId>): Copy? =
+        copies.values
+            .filter { it.oracleId == printing.oracleId && it.id !in claimed && containers[it.containerId] !is Container.Deck }
             .minWithOrNull(
                 compareBy<Copy>(
                     { it.printingId != printing.id },
@@ -2389,7 +2472,7 @@ class CommitScan(
 - [ ] **Step 4: Run the test to see it pass**
 
 Run: `./gradlew :shared:domain:jvmTest --tests '*CommitScanTest*' --console=plain`
-Expected: BUILD SUCCESSFUL, 20 tests.
+Expected: BUILD SUCCESSFUL, 22 tests.
 
 - [ ] **Step 5: Run every unit test, then commit**
 
@@ -2410,8 +2493,10 @@ Clues in, ranked printings out (§5.6). This is where "is this sure enough to co
 **Files:**
 - Create: `shared/recognition/src/commonMain/kotlin/dev/edulpn/cardscanner/recognition/resolver/Clues.kt`
 - Create: `shared/recognition/src/commonMain/kotlin/dev/edulpn/cardscanner/recognition/resolver/Resolver.kt`
+- Create: `shared/recognition/src/commonMain/kotlin/dev/edulpn/cardscanner/recognition/clues/BurstReadings.kt`
 - Test: `shared/recognition/src/commonTest/kotlin/dev/edulpn/cardscanner/recognition/resolver/ClueFixtures.kt`
 - Test: `shared/recognition/src/commonTest/kotlin/dev/edulpn/cardscanner/recognition/resolver/ResolverTest.kt`
+- Test: `shared/recognition/src/commonTest/kotlin/dev/edulpn/cardscanner/recognition/clues/BurstReadingsTest.kt`
 
 **Interfaces:**
 - Consumes:
@@ -2424,15 +2509,18 @@ Clues in, ranked printings out (§5.6). This is where "is this sure enough to co
   - `data class ArtMatch(illustrationId: IllustrationId, similarity: Double)`, `data class ArtClue(matches: List<ArtMatch>)`: M3's seam.
   - `data class Clues(name: NameClue? = null, collector: CollectorClue? = null, art: ArtClue? = null)`
   - `class Resolver(catalog: CatalogStore, config: Resolver.Config = Resolver.Config())` with `suspend fun resolve(clues: Clues): ScanReading`
-  - `Resolver.Config(nameWeight = 0.4, collectorWeight = 0.6, autoAcceptThreshold = 0.85, setOnlyAgreement = 0.5, exactName = 0.98, nameMargin = 0.05, otherCardShare = 0.75, minClueConfidence = 0.5, maxNameCards = 3, maxCandidates = 5)`
+  - `Resolver.Config(nameWeight = 0.4, collectorWeight = 0.6, autoAcceptThreshold = 0.85, partialAgreement = 0.5, exactName = 0.98, nameMargin = 0.05, otherCardShare = 0.75, minClueConfidence = 0.5, maxNameCards = 3, maxCandidates = 5)`
+  - `fun NameClueReader.read(readings: List<TextReading>): NameClue?` and `fun CollectorLineParser.parse(readings: List<TextReading>): CollectorClue?`: a burst's frames vote, then the winner is read.
 
 **Rules these encode:**
 - **Candidates come from every clue:** the printing the collector line names, and every printing of the (up to three) cards the name could be.
 - **`score = 0.4 × name agreement + 0.6 × collector agreement`.**
   - Name agreement is the name candidate's score for the printing's card.
-  - Collector agreement is 1.0 for the printing the collector line names, 0.5 for another printing in the set it names, 0 otherwise.
-  - Collector agreement is also 1.0 for **the only printing that fits**: the name is read exactly (0.98 or better, the next card at least 0.05 behind) and exactly one printing of that card matches the set and number that were read. A card printed once always fits; a card that isn't in the set that was read never does, because then the clues contradict each other.
-- **A card is accepted without asking at 0.85 or more.** So: name and collector line together, or an exact name with one fitting printing. A name alone tops out at 0.4 and a collector line alone at 0.6.
+  - Collector agreement is 1.0 for the printing the collector line names, **unless the name points at another card**: when the name's best candidate is a different card by more than 0.05, the line's printing gets 0.5. One of the two clues was misread, and a number one digit off usually names a neighbour with a similar name.
+  - It is 0.5 for a printing in the set that was read but not at the number, and for a printing at the number when no set was read. Otherwise 0.
+  - It is also 1.0 for **the only printing that fits**: the name is read exactly (0.98 or better, the next card at least 0.05 behind) and the card has exactly one printing, or exactly one in the set that was read. A card that isn't in the set that was read never fits, because then the clues contradict each other. The number takes no part in this.
+- **A card is accepted without asking at 0.85 or more.** So: a collector line naming a printing of the card the name fits best, or an exact name with one fitting printing. A name alone tops out at 0.4, a collector line alone at 0.6, and a number without its set at 0.7.
+- **A burst's frames vote for what they say:** the card for a name bar, the parsed set, number and language for a collector line. Stray characters that differ from frame to frame are not disagreement; a different card or number is.
 - **Between equal scores, the default of §5.6:** real cards before Art Series, non-promo before promo, the most recent release first.
 - **At most five candidates, best first.** When another card scores at least 75 % of the top score and would be left out, its best printing replaces the lowest printing of a card listed more than once, so "Wrong card" offers the other cards it could be.
 - **A clue the text reader was less than 0.5 sure of is treated as missing.**
@@ -2442,7 +2530,74 @@ Clues in, ranked printings out (§5.6). This is where "is this sure enough to co
 
 The fixtures in `ClueFixtures.kt` run text through the real parser, the real name reader and the resolver, which is what the scan pipeline does once the text reader has run. They are the list M2b adds recorded fixtures to.
 
-- [ ] **Step 1: Write the fixtures and the failing test**
+- [ ] **Step 1: Write the fixtures and the failing tests**
+
+Create `shared/recognition/src/commonTest/kotlin/dev/edulpn/cardscanner/recognition/clues/BurstReadingsTest.kt`:
+
+```kotlin
+package dev.edulpn.cardscanner.recognition.clues
+
+import dev.edulpn.cardscanner.domain.catalog.CardName
+import dev.edulpn.cardscanner.domain.catalog.CollectorNumber
+import dev.edulpn.cardscanner.domain.catalog.SetCode
+import dev.edulpn.cardscanner.recognition.names.TrigramNameMatcher
+import dev.edulpn.cardscanner.testing.oracleIdOf
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class BurstReadingsTest {
+    private val names = listOf("Lightning Bolt", "Lightning Helix", "Sol Ring")
+    private val reader = NameClueReader(TrigramNameMatcher(names.mapIndexed { index, name -> CardName(oracleIdOf(index + 1), name) }))
+    private val parser = CollectorLineParser(setOf(SetCode.of("mom"), SetCode.of("dom")))
+
+    @Test
+    fun framesThatDifferOnlyInManaCostJunkAgreeOnTheCard() {
+        val clue = reader.read(listOf(TextReading("Lightning Bolt R", 0.9), TextReading("Lightning Bolt", 0.9), TextReading("Lightning Bolt 8", 0.9)))!!
+
+        assertEquals("Lightning Bolt", clue.candidates.first().name)
+        assertEquals(0.9, clue.confidence, absoluteTolerance = 1e-9)
+    }
+
+    @Test
+    fun framesThatReadDifferentCardsLowerTheNameCluesConfidence() {
+        val clue = reader.read(listOf(TextReading("Lightning Bolt", 0.9), TextReading("Lightning Helix", 0.8), TextReading("Lightning Bolt 1", 0.9)))!!
+
+        assertEquals("Lightning Bolt", clue.candidates.first().name)
+        assertEquals(0.6, clue.confidence, absoluteTolerance = 1e-9)
+    }
+
+    @Test
+    fun framesThatDifferOnlyInTheArtistsNameAgreeOnTheCollectorLine() {
+        val clue = parser.parse(
+            listOf(
+                TextReading("C 0100\nMOM • EN ✎ Campbell White", 0.9),
+                TextReading("C 0100\nMOM • EN", 0.8),
+                TextReading("C O1OO\nM0M . EN Campbel Whte", 0.7),
+            ),
+        )!!
+
+        assertEquals(SetCode.of("mom"), clue.setCode)
+        assertEquals(CollectorNumber("100"), clue.collectorNumber)
+        assertEquals(0.8, clue.confidence, absoluteTolerance = 1e-9)
+    }
+
+    @Test
+    fun framesThatReadDifferentNumbersLowerTheCollectorCluesConfidence() {
+        val clue = parser.parse(listOf(TextReading("C 0100\nMOM • EN", 0.9), TextReading("C 0108\nMOM • EN", 0.9)))!!
+
+        assertEquals(0.45, clue.confidence, absoluteTolerance = 1e-9)
+    }
+
+    @Test
+    fun noLegibleFrameIsNoClue() {
+        assertNull(reader.read(emptyList()))
+        assertNull(reader.read(listOf(TextReading("  ", 0.9))))
+        assertNull(parser.parse(listOf(TextReading("", 0.9))))
+        assertNull(reader.read(listOf(TextReading("Zzzzqqq Xxxxwww", 0.9), TextReading("Zzzzqqq Xxxxwww", 0.9))))
+    }
+}
+```
 
 Create `shared/recognition/src/commonTest/kotlin/dev/edulpn/cardscanner/recognition/resolver/ClueFixtures.kt`:
 
@@ -2490,8 +2645,16 @@ object FixtureCatalog {
     val elvesM19 = aPrinting(12, name = "Llanowar Elves", oracle = 6, setCode = "m19", collectorNumber = "314", releasedAt = "2018-07-13")
     val fire = aPrinting(13, name = "Fire // Ice", oracle = 7, setCode = "mh2", collectorNumber = "290", releasedAt = "2021-06-18")
 
+    /** Neighbours in one set: numbered alphabetically, so they are a digit apart and their names are alike. */
+    val conviction = aPrinting(14, name = "Talisman of Conviction", oracle = 8, setCode = "cmm", collectorNumber = "237", releasedAt = "2023-08-04")
+    val creativity = aPrinting(15, name = "Talisman of Creativity", oracle = 9, setCode = "cmm", collectorNumber = "238", releasedAt = "2023-08-04")
+    val creativityEtched = aPrinting(16, name = "Talisman of Creativity", oracle = 9, setCode = "cmm", collectorNumber = "638", releasedAt = "2023-08-04")
+    val rager = aPrinting(17, name = "Phyrexian Rager", oracle = 10, setCode = "one", collectorNumber = "102", releasedAt = "2023-02-10")
+    val warhorse = aPrinting(18, name = "Phyrexian Warhorse", oracle = 11, setCode = "one", collectorNumber = "103", releasedAt = "2023-02-10")
+
     val printings: List<Printing> = listOf(
         boltM10, boltM11, bolt2x2, boltClb, boltPromo, helix, axe, seer, invasion, invasionShowcase, elves, elvesM19, fire,
+        conviction, creativity, creativityEtched, rager, warhorse,
     )
 
     /** Like the catalog's `names`: every card name, and each face of a split card. */
@@ -2515,8 +2678,11 @@ val clueFixtures: List<ClueFixture> = listOf(
     ClueFixture("old frame: no collector line at all", "Lightning Bolt", "Illus. Christopher Rush", "2x2/117", autoAccept = false),
     ClueFixture("number unreadable, one printing in the set", "Llanowar Elves", "DOM • EN ✎ Chris Rahn", "dom/168", autoAccept = true, language = "en"),
     ClueFixture("number unreadable, two printings in the set", "Invasion of Zendikar", "MOM • EN ✎ Someone", "mom/194", autoAccept = false, language = "en"),
-    ClueFixture("set unreadable, the number picks the printing", "Llanowar Elves", "314/280 C", "m19/314", autoAccept = true),
-    ClueFixture("collector line says another card than the name", "Lightning Helix", "168/269 C\nDOM • EN", "dom/168", autoAccept = false, language = "en"),
+    ClueFixture("set unreadable: the number puts its printing first, for review", "Llanowar Elves", "314/280 C", "m19/314", autoAccept = false),
+    ClueFixture("collector line says another card than the name", "Lightning Helix", "168/269 C\nDOM • EN", "2x2/240", autoAccept = false, language = "en"),
+    ClueFixture("one digit off names the neighbouring card", "Talisman of Creativity", "U 0237\nCMM • EN", "cmm/238", autoAccept = false, language = "en"),
+    ClueFixture("name and number each one character off", "Phyrexian Ragar", "C 0103\nONE • EN", "one/102", autoAccept = false, language = "en"),
+    ClueFixture("a much-reprinted card with one digit off and no set", "Lightning Bolt", "149/249 C", "m11/149", autoAccept = false),
     ClueFixture("the name fits a card that isn't in the set that was read", "Aven Mindcensor Seer", "MOM • EN", "dom/55", autoAccept = false, language = "en"),
     ClueFixture("only half the name", "Lightning", null, "soi/170", autoAccept = false),
     ClueFixture("a split card read in full", "Fire // Ice", "290/303 U\nMH2 • EN", "mh2/290", autoAccept = true, language = "en"),
@@ -2625,7 +2791,58 @@ class ResolverTest {
         val reading = resolve("Lightning Helix", "168/269 C\nDOM • EN")
 
         assertFalse(reading.autoAccept)
-        assertEquals(listOf(FixtureCatalog.elves, FixtureCatalog.helix), reading.candidates.map { it.printing }.take(2))
+        assertEquals(listOf(FixtureCatalog.helix, FixtureCatalog.elves), reading.candidates.map { it.printing }.take(2))
+    }
+
+    @Test
+    fun aNumberOneDigitOffNeverBringsInTheNeighbouringCard() = runTest {
+        // 238 read as 237: the collector line now names Talisman of Conviction, whose name is close to what was read.
+        val reading = resolve("Talisman of Creativity", "U 0237\nCMM • EN")
+
+        assertFalse(reading.autoAccept)
+        assertEquals("Talisman of Creativity", reading.best?.printing?.name)
+        assertTrue(reading.candidates.any { it.printing == FixtureCatalog.conviction })
+    }
+
+    @Test
+    fun theSameMisreadStillResolvesWhenTheNamedCardHasOnePrintingInTheSet() = runTest {
+        val oneEach = Resolver(FakeCatalogStore(printings = listOf(FixtureCatalog.conviction, FixtureCatalog.creativity)))
+        val name = nameClue(FixtureCatalog.creativity to 1.0, FixtureCatalog.conviction to 0.64)
+
+        val reading = oneEach.resolve(Clues(name = name, collector = collectorClue("cmm", "237")))
+
+        // The exact name and the set leave one printing; the number is the part that was misread.
+        assertEquals(FixtureCatalog.creativity, reading.best?.printing)
+        assertTrue(reading.autoAccept)
+    }
+
+    @Test
+    fun aMisreadNameAndAMisreadNumberTogetherAreNotAccepted() = runTest {
+        val reading = resolve("Phyrexian Ragar", "C 0103\nONE • EN")
+
+        assertFalse(reading.autoAccept)
+        assertEquals(listOf(FixtureCatalog.rager, FixtureCatalog.warhorse), reading.candidates.map { it.printing })
+    }
+
+    @Test
+    fun theCollectorLinesCardMayBeSecondByNameWithinTheMargin() = runTest {
+        // Two cards fit the name almost equally; the collector line is what tells them apart.
+        val name = nameClue(FixtureCatalog.creativity to 0.93, FixtureCatalog.conviction to 0.9)
+
+        val reading = resolver.resolve(Clues(name = name, collector = collectorClue("cmm", "237")))
+
+        assertEquals(FixtureCatalog.conviction, reading.best?.printing)
+        assertTrue(reading.autoAccept)
+    }
+
+    @Test
+    fun aNumberWithoutItsSetNeverPicksAPrintingByItself() = runTest {
+        // The card is M10's 146, read as 149: that is M11's number.
+        val reading = resolve("Lightning Bolt", "149/249 C")
+
+        assertFalse(reading.autoAccept)
+        assertEquals(FixtureCatalog.boltM11, reading.best?.printing)
+        assertEquals(0.7, reading.confidence, absoluteTolerance = 1e-9)
     }
 
     @Test
@@ -2774,12 +2991,40 @@ class ResolverTest {
 }
 ```
 
-- [ ] **Step 2: Run the test to see it fail**
+- [ ] **Step 2: Run the tests to see them fail**
 
-Run: `./gradlew :shared:recognition:jvmTest --tests '*ResolverTest*' --console=plain`
-Expected: the build fails with `Unresolved reference 'Resolver'` (and `Clues`, `ArtClue`, `ArtMatch`).
+Run: `./gradlew :shared:recognition:jvmTest --tests '*ResolverTest*' --tests '*BurstReadingsTest*' --console=plain`
+Expected: the build fails with `Unresolved reference 'Resolver'` (and `Clues`, `ArtClue`, `ArtMatch`), and with `read` and `parse` not accepting a list.
 
-- [ ] **Step 3: Write the clue bundle and the resolver**
+- [ ] **Step 3: Write the burst voting, the clue bundle and the resolver**
+
+Create `shared/recognition/src/commonMain/kotlin/dev/edulpn/cardscanner/recognition/clues/BurstReadings.kt`:
+
+```kotlin
+package dev.edulpn.cardscanner.recognition.clues
+
+/**
+ * Clues from a burst (spec §5.4): each frame's reading of a region votes for **what it says**, not for its exact
+ * text. Three frames that read "Lightning Bolt R", "Lightning Bolt" and "Lightning Bolt 8" agree on the card, and
+ * comparing them as text would count three disagreeing votes and throw a good clue away.
+ */
+
+/** The name clue of the card most frames agree on. Frames that match no card vote by their text. */
+fun NameClueReader.read(readings: List<TextReading>): NameClue? {
+    val winner = TextAgreement.combine(readings) { text ->
+        read(TextReading(text, 1.0))?.candidates?.first()?.oracleId?.value ?: text.trim().uppercase()
+    }
+    return winner?.let(::read)
+}
+
+/** The collector clue most frames agree on: frames vote by the set code, number and language they read. */
+fun CollectorLineParser.parse(readings: List<TextReading>): CollectorClue? {
+    val winner = TextAgreement.combine(readings) { text ->
+        parse(text)?.let { "${it.setCode?.value}/${it.collectorNumber?.value}/${it.language?.code}" } ?: text.trim().uppercase()
+    }
+    return winner?.let { parse(it.text, it.confidence) }
+}
+```
 
 Create `shared/recognition/src/commonMain/kotlin/dev/edulpn/cardscanner/recognition/resolver/Clues.kt`:
 
@@ -2830,12 +3075,14 @@ import dev.edulpn.cardscanner.recognition.clues.NameClue
  * `score = nameWeight × name agreement + collectorWeight × collector agreement`
  *
  * - **Name agreement** is how closely the name bar's text matches the printing's card (1.0 is exact).
- * - **Collector agreement** is 1.0 for the printing the collector line names, and [Config.setOnlyAgreement] for
- *   another printing in the set it names. It is also 1.0 when the name is read exactly and this is the **only
- *   printing that fits** what was read: then there is nothing left for a collector line to tell apart.
+ * - **Collector agreement** is 1.0 for the printing the collector line names, **unless the name points at another
+ *   card**: sets number their cards alphabetically, so one misread digit usually names a neighbour with a similar
+ *   name. Then, and for a printing that matches only the set or only the number, it is
+ *   [Config.partialAgreement]. It is also 1.0 when the name is read exactly and this is the **only printing that
+ *   fits** what was read: then there is nothing left for a collector line to tell apart.
  *
- * So a card is accepted without asking in two cases: the collector line names a printing and the name agrees with
- * it, or the name is exact and only one printing fits. A name alone can't choose between a card's printings, and a
+ * So a card is accepted without asking in two cases: the collector line names a printing of the card the name fits
+ * best, or the name is exact and only one printing fits. A name alone can't choose between a card's printings, and a
  * collector line alone may be one misread digit away from another card; both go to review with the best guesses
  * first.
  */
@@ -2848,8 +3095,12 @@ class Resolver(
         val collectorWeight: Double = 0.6,
         /** At or above this, a card is committed without asking (spec §5.6). */
         val autoAcceptThreshold: Double = 0.85,
-        /** What a printing scores for being in the set the collector line names, when the number didn't lead to it. */
-        val setOnlyAgreement: Double = 0.5,
+        /**
+         * The collector agreement of a printing the collector line only half supports: it is in the set that was
+         * read but not at the number, it has the number but no set was read, or the line names it while the name
+         * points at another card.
+         */
+        val partialAgreement: Double = 0.5,
         /**
          * A name counts as read exactly from this score, and when the next card scores at least [nameMargin] less.
          * A single misread character scores lower; stray mana-cost characters after the name don't.
@@ -2886,11 +3137,17 @@ class Resolver(
         if (pool.isEmpty()) return ScanReading(emptyList(), 0.0, collector?.language, autoAccept = false)
 
         val onlyFit = onlyPrintingThatFits(name, collector, printingsByCard)
+        // The name's best card is another one than the collector line names: one of the two was misread.
+        val namedIsContradicted = named != null && name != null &&
+            (nameScores[named.oracleId] ?: 0.0) < name.candidates.first().score - config.nameMargin
         val weightSum = config.nameWeight + config.collectorWeight
         val ranked = pool.values.map { printing ->
             val collectorAgreement = when {
-                printing.id == named?.id || printing.id == onlyFit -> 1.0
-                collector?.setCode != null && printing.setCode == collector.setCode -> config.setOnlyAgreement
+                printing.id == onlyFit -> 1.0
+                printing.id == named?.id -> if (namedIsContradicted) config.partialAgreement else 1.0
+                collector?.setCode != null && printing.setCode == collector.setCode -> config.partialAgreement
+                collector?.setCode == null && collector?.collectorNumber != null &&
+                    printing.collectorNumber == collector.collectorNumber -> config.partialAgreement
                 else -> 0.0
             }
             val score = (config.nameWeight * (nameScores[printing.oracleId] ?: 0.0) + config.collectorWeight * collectorAgreement) / weightSum
@@ -2903,9 +3160,11 @@ class Resolver(
     }
 
     /**
-     * When the name was read exactly: the one printing of that card which fits the set and number that were read.
-     * Null when several fit, or when the card isn't in the set that was read (then the clues contradict each other).
-     * A number that matches none of the card's printings is taken for a misread and ignored.
+     * When the name was read exactly: the card's one printing, or its one printing in the set that was read. Null
+     * when several fit, or when the card isn't in the set that was read (then the clues contradict each other).
+     *
+     * The number takes no part. With the set, a number that named one of these printings is already the collector
+     * line's printing. Without the set, a number proves nothing: much-reprinted cards have printings a digit apart.
      */
     private fun onlyPrintingThatFits(name: NameClue?, collector: CollectorClue?, printingsByCard: Map<OracleId, List<Printing>>): PrintingId? {
         val candidates = name?.candidates.orEmpty()
@@ -2913,14 +3172,8 @@ class Resolver(
         if (top.score < config.exactName) return null
         if (candidates.size > 1 && candidates[1].score > top.score - config.nameMargin) return null
 
-        var fitting = printingsByCard[top.oracleId].orEmpty()
-        collector?.setCode?.let { set ->
-            fitting = fitting.filter { it.setCode == set }
-            if (fitting.isEmpty()) return null
-        }
-        collector?.collectorNumber?.let { number ->
-            fitting.filter { it.collectorNumber == number }.takeIf { it.isNotEmpty() }?.let { fitting = it }
-        }
+        val printings = printingsByCard[top.oracleId].orEmpty()
+        val fitting = collector?.setCode?.let { set -> printings.filter { it.setCode == set } } ?: printings
         return fitting.singleOrNull()?.id
     }
 
@@ -2959,10 +3212,10 @@ class Resolver(
 }
 ```
 
-- [ ] **Step 4: Run the test to see it pass**
+- [ ] **Step 4: Run the tests to see them pass**
 
-Run: `./gradlew :shared:recognition:jvmTest --tests '*ResolverTest*' --console=plain`
-Expected: BUILD SUCCESSFUL, 20 tests. `everyFixtureResolvesAsItSays` runs all 23 fixtures and lists any that fail by description.
+Run: `./gradlew :shared:recognition:jvmTest --tests '*ResolverTest*' --tests '*BurstReadingsTest*' --console=plain`
+Expected: BUILD SUCCESSFUL, 30 tests (25 and 5). `everyFixtureResolvesAsItSays` runs all 26 fixtures and lists any that fail by description.
 
 - [ ] **Step 5: Run every unit test, then commit**
 
@@ -2983,13 +3236,15 @@ The model behind the film roll of §5.8: every card scanned in a session, what s
 **Files:**
 - Create: `shared/domain/src/commonMain/kotlin/dev/edulpn/cardscanner/domain/scan/ScanTray.kt`
 - Create: `shared/domain/src/commonMain/kotlin/dev/edulpn/cardscanner/domain/scan/ScanSession.kt`
+- Modify: `shared/domain/src/commonMain/kotlin/dev/edulpn/cardscanner/domain/collection/CollectionLedger.kt`
 - Test: `shared/domain/src/commonTest/kotlin/dev/edulpn/cardscanner/domain/scan/ScanSessionTest.kt`
 
 **Interfaces:**
 - Consumes:
-  - Task 6: `ScanReading`, `ScanIntent`, `OffListChoice`, `CommitScan`, `Printing.defaultFinish()`.
+  - Task 6: `ScanReading`, `ScanIntent`, `OffListChoice`, `CommitScan` (with its `claimed` parameter), `Printing.defaultFinish()`.
   - M1a: `CollectionLedger.current()`, `CollectionLedger.undo(batchId)`, `EditCopy`, `CatalogStore.printing(id)`, `Printing.requireFinish`, `IdGenerator`.
 - Produces:
+  - `suspend fun CollectionLedger.wasUndone(batchId: BatchId): Boolean`
   - `value class TrayItemId(value: String)`
   - `enum class TrayStatus { NEEDS_REVIEW, NOT_ON_LIST, ADDED, MOVED, ADDED_AS_NEW, ALREADY_THERE }` with `val isCommitted: Boolean`
   - `data class TrayItem(id, status, reading: ScanReading, photo: String?, printing: Printing?, finish: Finish?, language: Language?, copyId: CopyId? = null, containerId: ContainerId? = null, batchIds: List<BatchId> = emptyList(), error: String? = null)`
@@ -3008,8 +3263,10 @@ The model behind the film roll of §5.8: every card scanned in a session, what s
 - **The tray is newest first,** and an item keeps its place when it is resolved or corrected.
 - **`add` never throws for a failed commit.** The item needs review and carries the reason; choosing a card tries again (§11.1). The user's own actions (`choose`, `setFinish`, `edit`, `undo`) do throw `CollectionError`, for the screen to show.
 - **Every item remembers its batches.** Undoing an item undoes them newest first and takes it out of the tray. If a later change elsewhere blocks one, the item stays and lists exactly the batches that still stand.
+- **A batch already undone elsewhere** (History, the app's Undo snackbar) is skipped, not undone twice: the item can still be cleared from the tray or committed afresh.
 - **`choose` on a committed item:** another printing of the same card, on a copy this session created, is an edit that keeps the copy and its details; a finish the new printing doesn't have falls back to its default. Anything else is undone and committed again.
-- **"Already logged" shows the copy it found,** which may be another printing or language than the card that was scanned.
+- **"Already logged" shows the copy it found,** which may be another printing or language than the card that was scanned. When such an item is corrected to another card, the found copy's finish and language aren't carried over.
+- **Each copy stands for one item.** The session tells `CommitScan` which copies its other items already account for.
 - **Cards not on the list are asked about once** (§6.5). Until the answer, they wait as `NOT_ON_LIST`; the answer commits them oldest first and holds for the rest of the session. A session on a deck with no missing entries never asks.
 - **Starting a session checks the target:** it must exist, and "Already logged" needs a deck.
 - **Actions run one at a time,** so scans arriving together can't interleave.
@@ -3380,6 +3637,24 @@ class ScanSessionTest {
     }
 
     @Test
+    fun aCardUndoneFromAnotherScreenCanStillBeClearedOrCorrected() = runTest {
+        val session = start(ContainerId.UNSORTED, ScanIntent.NEW_CARDS)
+        val cleared = session.add(sure(sol))
+        val corrected = session.add(sure(sol))
+        // The user undid both scans from History.
+        ledger.undo(cleared.batchIds.single())
+        ledger.undo(corrected.batchIds.single())
+        assertTrue(copies().isEmpty())
+
+        session.undo(cleared.id)
+        val now = session.choose(corrected.id, bolt)
+
+        assertEquals(listOf(corrected.id), session.state.value.items.map { it.id })
+        assertEquals(TrayStatus.ADDED, now.status)
+        assertEquals(bolt.id, copies().values.single().printingId)
+    }
+
+    @Test
     fun discardingDropsAnItemThatWasNeverCommitted() = runTest {
         val session = start(ContainerId.UNSORTED, ScanIntent.NEW_CARDS)
         val review = session.add(unsure(sol))
@@ -3502,6 +3777,60 @@ class ScanSessionTest {
     }
 
     @Test
+    fun correctingAMovedCardDoesNotCarryTheMovedCopysFinishAndLanguageOver() = runTest {
+        seed(
+            ContainerCreated(binder),
+            ContainerCreated(deck),
+            CopyAdded(aCopy(1, printing = sol, containerId = binder.id, finish = Finish.FOIL).copy(language = Language("ja"))),
+        )
+        val session = start(deck.id, ScanIntent.ALREADY_LOGGED)
+        val item = session.add(sure(sol))
+        assertEquals(Language("ja"), item.language)
+
+        // It was a Lightning Bolt, which isn't logged: the new copy takes nothing from the Sol Ring that was moved.
+        val corrected = session.choose(item.id, bolt)
+
+        assertEquals(TrayStatus.ADDED_AS_NEW, corrected.status)
+        val created = copies().getValue(corrected.copyId!!)
+        assertEquals(Language.ENGLISH, created.language)
+        assertEquals(bolt.defaultFinish(), created.finish)
+        assertEquals(binder.id, copies().getValue(CopyId("copy-1")).containerId)
+    }
+
+    @Test
+    fun scanningTheSamePileAgainInANewSessionAddsNothing() = runTest {
+        seed(ContainerCreated(binder), ContainerCreated(deck), CopyAdded(aCopy(1, printing = sol, containerId = binder.id)))
+        val first = start(deck.id, ScanIntent.ALREADY_LOGGED)
+        first.add(sure(sol))
+        first.add(sure(bolt))
+        val copiesAfterFirst = copies()
+
+        // The app was killed, so the tray is gone; the same two cards are scanned again.
+        val second = start(deck.id, ScanIntent.ALREADY_LOGGED)
+        val again = listOf(second.add(sure(sol)), second.add(sure(bolt)))
+
+        assertEquals(listOf(TrayStatus.ALREADY_THERE, TrayStatus.ALREADY_THERE), again.map { it.status })
+        assertEquals(copiesAfterFirst, copies())
+    }
+
+    @Test
+    fun twoCopiesOfACardInOnePileAreTwoDifferentCopies() = runTest {
+        seed(
+            ContainerCreated(binder),
+            ContainerCreated(deck),
+            CopyAdded(aCopy(1, printing = sol, containerId = binder.id)),
+            CopyAdded(aCopy(2, printing = sol, containerId = binder.id)),
+        )
+        val session = start(deck.id, ScanIntent.ALREADY_LOGGED)
+
+        val items = listOf(session.add(sure(sol)), session.add(sure(sol)), session.add(sure(sol)))
+
+        assertEquals(listOf(TrayStatus.MOVED, TrayStatus.MOVED, TrayStatus.ADDED_AS_NEW), items.map { it.status })
+        assertEquals(3, items.map { it.copyId }.distinct().size)
+        assertEquals(3, ledger.current().copiesIn(deck.id).size)
+    }
+
+    @Test
     fun aCardAlreadyInPlaceIsListedAndUndoingItOnlyRemovesTheItem() = runTest {
         seed(
             ContainerCreated(binder),
@@ -3530,7 +3859,7 @@ class ScanSessionTest {
 - [ ] **Step 2: Run the test to see it fail**
 
 Run: `./gradlew :shared:domain:jvmTest --tests '*ScanSessionTest*' --console=plain`
-Expected: the build fails with `Unresolved reference 'StartScanSession'` (and `TrayStatus`, `TrayItemId`).
+Expected: the build fails with `Unresolved reference 'StartScanSession'` (and `TrayStatus`, `TrayItemId`, `wasUndone`).
 
 - [ ] **Step 3: Write the tray model and the session**
 
@@ -3720,7 +4049,12 @@ class ScanSession internal constructor(
                 val batch = editCopy(item.copyId!!, printing) { it.copy(printingId = printing.id, finish = finish) }
                 item.copy(printing = printing, finish = finish, batchIds = item.batchIds + listOfNotNull(batch?.id))
             }
-            else -> commit(undoBatches(item), printing)
+            else -> {
+                val undone = undoBatches(item)
+                // A copy "Already logged" found brought its own finish and language; they aren't the new card's.
+                val foundCopy = item.status == TrayStatus.MOVED || item.status == TrayStatus.ALREADY_THERE
+                commit(if (foundCopy) undone.copy(finish = null, language = item.reading.language) else undone, printing)
+            }
         }
         replace(updated)
     }
@@ -3788,11 +4122,12 @@ class ScanSession internal constructor(
     /**
      * Undoes the item's batches, newest first. The tray keeps up with each one, so if a later change elsewhere
      * blocks one of them ([CollectionError.UndoConflict]), the item still lists exactly the batches that stand.
+     * A batch the user already undone elsewhere (History, the Undo snackbar) is simply dropped from the item.
      */
     private suspend fun undoBatches(item: TrayItem): TrayItem {
         var current = item
         for (batchId in item.batchIds.asReversed()) {
-            ledger.undo(batchId)
+            if (!ledger.wasUndone(batchId)) ledger.undo(batchId)
             current = replace(current.copy(batchIds = current.batchIds - batchId))
         }
         return replace(current.copy(status = TrayStatus.NEEDS_REVIEW, copyId = null, containerId = null))
@@ -3812,7 +4147,9 @@ class ScanSession internal constructor(
         val language = item.language?.takeIf { it != item.printing?.language } ?: printing.language
         val pending = item.copy(printing = printing, finish = finish, language = language, error = null)
         val request = CommitScan.Request(printing, finish, language)
-        return when (val outcome = commitScan(target, intent, request, _state.value.offListChoice)) {
+        // Copies the tray's other items stand for can't also be this card ("Already logged").
+        val claimed = _state.value.items.filter { it.id != item.id }.mapNotNull { it.copyId }.toSet()
+        return when (val outcome = commitScan(target, intent, request, _state.value.offListChoice, claimed)) {
             CommitScan.Outcome.NotOnList -> pending.copy(status = TrayStatus.NOT_ON_LIST)
             is CommitScan.Outcome.AlreadyThere -> pending.showing(outcome.copyId, outcome.containerId, TrayStatus.ALREADY_THERE)
             is CommitScan.Outcome.Committed -> {
@@ -3851,10 +4188,28 @@ class ScanSession internal constructor(
 }
 ```
 
+The ledger learns to say whether a batch was undone:
+
+```diff
+diff --git a/shared/domain/src/commonMain/kotlin/dev/edulpn/cardscanner/domain/collection/CollectionLedger.kt b/shared/domain/src/commonMain/kotlin/dev/edulpn/cardscanner/domain/collection/CollectionLedger.kt
+--- a/shared/domain/src/commonMain/kotlin/dev/edulpn/cardscanner/domain/collection/CollectionLedger.kt
++++ b/shared/domain/src/commonMain/kotlin/dev/edulpn/cardscanner/domain/collection/CollectionLedger.kt
+@@ -81,6 +81,9 @@ class CollectionLedger(
+ 
+     suspend fun history(limit: Int = 200): List<BatchSummary> = store.history(limit)
+ 
++    /** True when a later batch has undone [batchId], from wherever: History, the Undo snackbar or a scan tray. */
++    suspend fun wasUndone(batchId: BatchId): Boolean = store.batch(batchId)?.undoneByBatchId != null
++
+     /**
+      * Runs [replace], which swaps the stored collection for another one (a restore, spec §9), then reads the store
+      * again and publishes what it holds now. No commit or undo runs in between, and it doesn't need the current
+```
+
 - [ ] **Step 4: Run the test to see it pass**
 
 Run: `./gradlew :shared:domain:jvmTest --tests '*ScanSessionTest*' --console=plain`
-Expected: BUILD SUCCESSFUL, 31 tests.
+Expected: BUILD SUCCESSFUL, 35 tests.
 
 - [ ] **Step 5: Run every unit test, then commit**
 
@@ -4526,7 +4881,7 @@ The Scryfall lookup, the use case that finds which printings are still pending a
 - **Pending is derived.** A copy is pending when its language differs from its catalog printing's and no localized printing is stored for the pair. One request covers every copy of the same printing and language.
 - **A copy whose printing the catalog lacks is left alone;** "needs attention" (M1b) already covers it.
 - **404 means Scryfall doesn't have it.** That is stored, and asked again after 7 days. An answer in another language, or with an id that isn't one, counts the same. Any other failure is thrown, never stored.
-- **What a run fetched stays stored when a later request fails.** The failure is then thrown, and the next run carries on.
+- **A request that fails doesn't stop the ones after it,** so one printing Scryfall keeps failing on can't hold up the rest. After three failures in a row the run gives up: then Scryfall itself is unreachable. What was fetched stays stored either way, and the first failure is thrown once the run is over.
 - **At most 50 requests a run,** in a stable order, on the one-a-second lookup lane (§7.6).
 - **The printed name:** the card's own `printed_name`; for a two-faced card, its faces' printed names joined with ` // `; else the English name.
 - **In the sync, localized printings come last,** after the migrations, so a copy the migrations just moved is looked up under its new printing. They are skipped offline and without a catalog. A failure leaves the catalog and migration outcomes standing and makes the scheduled run ask for a retry.
@@ -4675,10 +5030,13 @@ Create `shared/domain/src/commonTest/kotlin/dev/edulpn/cardscanner/domain/sync/R
 
 package dev.edulpn.cardscanner.domain.sync
 
+import dev.edulpn.cardscanner.domain.catalog.CollectorNumber
 import dev.edulpn.cardscanner.domain.catalog.Language
 import dev.edulpn.cardscanner.domain.catalog.LocalizedPrinting
+import dev.edulpn.cardscanner.domain.catalog.LocalizedPrintingSource
 import dev.edulpn.cardscanner.domain.catalog.Printing
 import dev.edulpn.cardscanner.domain.catalog.PrintingId
+import dev.edulpn.cardscanner.domain.catalog.SetCode
 import dev.edulpn.cardscanner.domain.collection.CollectionError
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent.CopyAdded
 import dev.edulpn.cardscanner.domain.collection.CollectionLedger
@@ -4817,6 +5175,44 @@ class ResolveLocalizedPrintingsTest {
 
         source.failOn = null
         assertEquals(Result(fetched = 1, unavailable = 0, remaining = 0), resolve())
+    }
+
+    @Test
+    fun onePrintingThatKeepsFailingDoesNotHoldUpTheOnesAfterIt() = runTest {
+        own(1, elves, german)
+        own(2, elves, japanese)
+        own(3, bolt, german)
+        // The first request in the stable order fails on every run.
+        source.failOn = "dom/168/de" to IllegalStateException("HTTP 500")
+
+        assertFailsWith<IllegalStateException> { resolve() }
+
+        assertEquals(listOf("dom/168/de", "dom/168/ja", "2x2/117/de"), source.requests)
+        assertEquals(setOf(elves.id to japanese, bolt.id to german), store.all().map { it.printingId to it.language }.toSet())
+    }
+
+    @Test
+    fun aRunGivesUpAfterThreeFailuresInARow() = runTest {
+        val unreachable = FakeLocalizedPrintingSource()
+        val failing = object : LocalizedPrintingSource {
+            override suspend fun fetch(
+                setCode: SetCode,
+                collectorNumber: CollectorNumber,
+                language: Language,
+            ): LocalizedPrinting.Details? {
+                unreachable.fetch(setCode, collectorNumber, language)
+                throw IllegalStateException("no connection")
+            }
+        }
+        own(1, elves, german)
+        own(2, elves, japanese)
+        own(3, bolt, german)
+        own(4, bolt, japanese)
+
+        assertFailsWith<IllegalStateException> { ResolveLocalizedPrintings(ledger, catalog, store, failing, clock)() }
+
+        assertEquals(3, unreachable.requests.size)
+        assertEquals(emptyList(), store.all())
     }
 
     @Test
@@ -5103,6 +5499,7 @@ import dev.edulpn.cardscanner.domain.catalog.LocalizedPrintingStore
 import dev.edulpn.cardscanner.domain.catalog.Printing
 import dev.edulpn.cardscanner.domain.catalog.PrintingId
 import dev.edulpn.cardscanner.domain.collection.CollectionLedger
+import kotlinx.coroutines.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -5132,19 +5529,33 @@ class ResolveLocalizedPrintings(
     )
 
     /**
-     * Fetches at most [limit] printings, one request a second. What it fetched stays stored when a later request
-     * fails; the failure is then thrown, and the next run carries on from there.
+     * Fetches at most [limit] printings, one request a second. A request that fails doesn't stop the ones after it,
+     * so one printing Scryfall keeps failing on can't hold up the rest; after [MAX_FAILURES_IN_A_ROW] the run gives
+     * up, because then Scryfall itself is unreachable. What was fetched stays stored either way, and the first
+     * failure is thrown once the run is over.
      */
     suspend operator fun invoke(limit: Int = DEFAULT_LIMIT): Result {
         val pending = pending()
         val now = clock.now()
         var fetched = 0
         var unavailable = 0
+        var firstFailure: Exception? = null
+        var failuresInARow = 0
         for ((printing, language) in pending.take(limit)) {
-            val details = source.fetch(printing.setCode, printing.collectorNumber, language)
+            val details = try {
+                source.fetch(printing.setCode, printing.collectorNumber, language)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (firstFailure == null) firstFailure = e
+                if (++failuresInARow >= MAX_FAILURES_IN_A_ROW) break
+                continue
+            }
+            failuresInARow = 0
             store.put(LocalizedPrinting(printing.id, language, details, now))
             if (details != null) fetched++ else unavailable++
         }
+        firstFailure?.let { throw it }
         return Result(fetched, unavailable, remaining = pending.size - fetched - unavailable)
     }
 
@@ -5170,6 +5581,8 @@ class ResolveLocalizedPrintings(
     companion object {
         /** One run's share of the one-request-a-second lane: under a minute, well inside a background job's time. */
         const val DEFAULT_LIMIT = 50
+
+        const val MAX_FAILURES_IN_A_ROW = 3
 
         /** Scryfall adds a new set's other languages over its first weeks, so "not there" is asked again. */
         val RETRY_UNAVAILABLE_AFTER: Duration = 7.days
@@ -5315,12 +5728,12 @@ diff --git a/shared/app/src/commonMain/kotlin/dev/edulpn/cardscanner/app/AppModu
 - [ ] **Step 6: Run the tests to see them pass**
 
 Run: `./gradlew :shared:domain:jvmTest :shared:data:jvmTest --tests '*LocalizedPrinting*' --tests '*SyncCardDataTest*' --console=plain`
-Expected: BUILD SUCCESSFUL: 8 tests in `ScryfallLocalizedPrintingSourceTest`, 10 in `ResolveLocalizedPrintingsTest`, and `localizedPrintingsAreFetchedAfterTheMigrationsUnderTheNewPrinting`, `localizedPrintingsAreSkippedOfflineAndWithoutACatalog` and `aLocalizedFailureLeavesTheOtherOutcomesStandingAndAsksForARetry` in `SyncCardDataTest`.
+Expected: BUILD SUCCESSFUL: 8 tests in `ScryfallLocalizedPrintingSourceTest`, 12 in `ResolveLocalizedPrintingsTest`, and `localizedPrintingsAreFetchedAfterTheMigrationsUnderTheNewPrinting`, `localizedPrintingsAreSkippedOfflineAndWithoutACatalog` and `aLocalizedFailureLeavesTheOtherOutcomesStandingAndAsksForARetry` in `SyncCardDataTest`.
 
 - [ ] **Step 7: Run every unit test, then commit**
 
 Run: `./gradlew jvmTest :androidApp:testDebugUnitTest --console=plain`
-Expected: BUILD SUCCESSFUL, `KoinModulesVerificationTest` and `CatalogViewModelTest` included (496 JVM tests once every earlier task is merged).
+Expected: BUILD SUCCESSFUL, `KoinModulesVerificationTest` and `CatalogViewModelTest` included (515 JVM tests once every earlier task is merged).
 
 ```bash
 git add shared/domain shared/data shared/features shared/app
@@ -5373,7 +5786,7 @@ diff --git a/shared/app/src/commonMain/kotlin/dev/edulpn/cardscanner/app/AppModu
 - [ ] **Step 2: Build and run every check**
 
 Run: `./gradlew check :androidApp:assembleDebug --console=plain`
-Expected: BUILD SUCCESSFUL: 496 JVM tests, 367 iOS simulator tests, `KoinModulesVerificationTest`, the SQLDelight migration check and lint.
+Expected: BUILD SUCCESSFUL: 515 JVM tests, 386 iOS simulator tests, `KoinModulesVerificationTest`, the SQLDelight migration check and lint.
 
 - [ ] **Step 3: Commit**
 
@@ -5392,8 +5805,14 @@ Use the project's own emulator (`mtg_pixel10pro_api37`), never the owner's work 
 
 M2a adds no screen, so these flows are about what an update does to a collection that an M1 build made. The emulator may still carry the build this plan was prototyped with, whose database is already schema 2; flow 1 puts an M1 build back first.
 
-1. **Back to an M1 build.** Build `main` as it was before this branch (`git worktree add ../mtg-wt/m1 dc7d0e6`, copy `local.properties`, `./gradlew :androidApp:assembleDebug` there). Uninstall the app (Android won't open a newer database with an older build), install that APK, start it and let it download card data. Settings → Manage backups → **Restore from a file…** and pick one of the `collection-….mtgbackup` files in Downloads: the home shows its cards. Force-stop and read the database on the host: `adb exec-out run-as dev.edulpn.cardscanner cat databases/collection.db > /tmp/before.db && sqlite3 /tmp/before.db "pragma user_version; select count(*) from card_copy; select count(*) from batch"`. Expected: `1`, then the counts to compare with below.
-2. **Update in place.** `adb install -r` the new build's APK and start the app. The home shows the same cards, and `adb logcat -d | grep -c "FATAL EXCEPTION"` is 0. Force-stop and read the database again: `pragma user_version` is `2`, both counts are unchanged, `select count(*) from localized_printing` is `0`, and `pragma integrity_check` says `ok`.
+**Reading the database.** Force-stop the app first, then list `adb shell run-as dev.edulpn.cardscanner ls databases/`. If a `collection.db-wal` is there, pull it too and keep it beside the pulled `collection.db` under the same name, or `sqlite3` reads a stale file. In what follows, "read the database" means this.
+
+1. **Back to an M1 build.** Build `main` as it was before this branch (`git worktree add ../mtg-wt/m1 dc7d0e6`, copy `local.properties`, `./gradlew :androidApp:assembleDebug` there). Uninstall the app (Android won't open a newer database with an older build), install that APK, start it and let it download card data.
+    - Pick an M1 backup: pull the `collection-….mtgbackup` files from `/sdcard/Download/` and check with `unzip -p <file> manifest.json` that the one you use says `"schemaVersion": 1`. The M1 build refuses a schema-2 backup.
+    - Settings → Manage backups → **Restore from a file…** and pick it: the home shows its cards.
+    - Read the database: `sqlite3 before.db "pragma user_version; select count(*) from card_copy; select count(*) from batch"`. Expected: `1`, then the counts to compare with below.
+    - Take Android's own backup of this schema-1 collection, for flow 9: start the app once (a force-stopped app isn't backed up), then `adb shell bmgr enable true` and `adb shell bmgr backupnow dev.edulpn.cardscanner`. Expected: "Package dev.edulpn.cardscanner with result: Success". If Backup Manager isn't available on this image, say so in the report and skip flow 9.
+2. **Update in place.** `adb install -r` the new build's APK and start the app. The home shows the same cards, and `adb logcat -d | grep -c "FATAL EXCEPTION"` is 0. Read the database again: `pragma user_version` is `2`, both counts are unchanged, `select count(*) from localized_printing` is `0`, and `pragma integrity_check` says `ok`.
 3. **Restore an M1 backup on the new build.** Add a card first (Add cards → search → Add), so the collection differs. Then Settings → Manage backups → Restore from a file… with the same M1 backup. The dialog gives the backup's date and counts. **Restore** brings the collection back without the new card, "Kept before a restore" lists one copy, and More → History lists the restored changes; Undo on one works.
 4. **A new backup says schema 2.** **Save a copy to…** in Downloads, pull it and run `unzip -p <file> manifest.json`: `"schemaVersion": 2`. Restoring that file works.
 5. **Localized printings.** Force-stop the app. On the host, mark one copy as German and push the database back:
@@ -5408,7 +5827,7 @@ M2a adds no screen, so these flows are about what an update does to a collection
 6. **A card Scryfall doesn't have.** The same way, set that copy's language to `la` (Latin, which almost no printing has). After a launch there is a second row for the printing with an empty `name`. After another launch its `checked_at` is unchanged. Then put the copy's language back to `en` the same way.
 7. **Sync now.** Settings → Sync now finishes with no crash and no `FATAL EXCEPTION`.
 8. **The scheduled sync.** Move the emulator's clock 13 hours ahead (`adb shell settings put global auto_time 0`, then `adb shell cmd alarm set-time <epoch ms>`), find the job's id with `adb shell dumpsys jobscheduler | grep -B2 -A12 "dev.edulpn.cardscanner/androidx.work.impl.background.systemjob.SystemJobService"`, and run `adb shell cmd jobscheduler run -f -n androidx.work.systemjobscheduler dev.edulpn.cardscanner <id>`. Logcat shows `Worker result SUCCESS` for `CardDataSyncWorker`. Put the clock back (`set-time $(( $(date +%s) * 1000 ))`, `auto_time 1`).
-9. **Android's own backup across the update.** Start the app once, then `adb shell bmgr backupnow dev.edulpn.cardscanner`: "Success". Uninstall, install the new build again and start it: after card data has downloaded, the collection is there, and `select count(*) from localized_printing` is what it was (the table is inside `collection.db`, so it travels). If Backup Manager isn't available on this image, say so in the report as unverified.
+9. **Android's own backup across the update.** The backup from flow 1 holds a schema-1 `collection.db`. Uninstall the app and install the **new** build; while Backup Manager is on, the install restores that backup by itself. Start the app: after card data has downloaded, the home shows the collection as it was in flow 1. Read the database: `pragma user_version` is `2` and the copy and batch counts are flow 1's. So a phone restored from a backup made before the update opens on the new build. Then, on the new build, `adb shell bmgr backupnow dev.edulpn.cardscanner` again: "Success" (a schema-2 collection backs up too).
 10. **Force-stop and reopen.** Everything is as it was.
 
 Fix anything that fails before the PR. Then push `m2a/scan-core` and open the PR (Execution → Stops for the owner).
@@ -5472,7 +5891,9 @@ M2 itself (spec §12: "scanning into a deck and into Unsorted works end to end; 
 - Needs-review items and their photos don't survive the app being killed.
 - "Already logged" ignores language and finish when it picks the copy to move.
 - Localized printings are never pruned once no copy needs them.
-- The sync holds its lock while it fetches up to 50 localized printings, so "Sync now" can wait most of a minute.
+- A sync now lasts up to about 50 seconds longer while it fetches localized printings, and "Sync now" pressed meanwhile is ignored.
+- Cards from The List and Mystery Booster, and stamped promos, print the original set code and number, so they resolve as the original printing.
+- `CommitScan` and the scan session aren't in the property-test generator yet.
 - A localized printing isn't fetched right after a scan; it waits for the next sync (M2b can call the use case from the scan screen).
 - The app-wide Undo snackbar would fire for every scanned card; the scan screen must show the tray's undo instead (M2b).
 - The recognition classes aren't in Koin until M2b builds them from the installed catalog.

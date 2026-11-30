@@ -118,6 +118,9 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **`ContainerViewModel` lacks tests for selection pruning, the watch-failure Error path and `retry()`, `removeSelected`, and creating a deck from the home.** [M1b Task 3]
 - **`CardViewModel` lacks tests for move, remove, Error and `retry()`, and owned copies of a card the catalog no longer lists.** [M1b Task 4]
 - **`DeckViewModel` and `FillMissingViewModel` lack tests for a successful move, removing a filled entry, dismantling to a folder, rename, the deck-not-found Error and `retry()`, a failed fill, and taking a copy from another deck. `describe` has three untested warning cases.** [M1b Task 5]
+- **The UI tests skip some of the flows they are named for.** Fill missing starts on its own screen, so the deck menu's "Fill missing" item is never clicked; the Return test doesn't check what the screen shows afterwards; Move and Return from a deck's selection bar, and Undo from the snackbar, have no UI test. [M1b Task 8]
+- **UI tests never clear their ViewModels,** so each one's `viewModelScope` collectors stay alive until the test worker exits. Clear the `ViewModelStore` when a test ends. [M1b Task 8]
+- **Every `:shared:features` JVM test now has a real `Dispatchers.Main`** (from `kotlinx-coroutines-swing`, which the UI tests need), so a ViewModel test that forgets `setMain` no longer fails fast. [M1b Task 8]
 
 ## Spec and code alignment
 
@@ -148,6 +151,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **`RemoveCopies` takes an unused `ids` parameter.** [M1a Task 5]
 
 - **`ManageContainers.moveInto` labels every batch "Move folder"**, decks included. [M1a Task 7]
+- **CI runs the Compose UI tests on `ubuntu-latest` without a display.** They pass headless on macOS; on Linux the Skiko native libraries (libGL, fontconfig) are unverified. If a run fails there, add `xvfb-run` or install `libgl1`. [M1b Task 8]
+- **`CardImage` hands Coil a null model when a printing has no image URL,** so the image loader still runs a (network-free) request. Skip `AsyncImage` when the URL is null. [M1b Task 8]
 
 ## Repository settings (owner action)
 

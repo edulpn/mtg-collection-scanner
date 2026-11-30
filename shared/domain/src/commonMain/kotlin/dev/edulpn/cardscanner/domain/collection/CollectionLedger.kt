@@ -81,6 +81,9 @@ class CollectionLedger(
 
     suspend fun history(limit: Int = 200): List<BatchSummary> = store.history(limit)
 
+    /** True when a later batch has undone [batchId], from wherever: History, the Undo snackbar or a scan tray. */
+    suspend fun wasUndone(batchId: BatchId): Boolean = store.batch(batchId)?.undoneByBatchId != null
+
     /**
      * Runs [replace], which swaps the stored collection for another one (a restore, spec §9), then reads the store
      * again and publishes what it holds now. No commit or undo runs in between, and it doesn't need the current

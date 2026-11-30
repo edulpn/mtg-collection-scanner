@@ -113,6 +113,7 @@ class SqlBackupArchive(
                 to.deleteAllCopies()
                 to.deleteAllContainers()
                 to.deleteAllMeta()
+                to.deleteAllLocalizedPrintings()
                 from.allContainers().executeAsList().forEach { to.insertContainer(it) }
                 from.allCopies().executeAsList().forEach { to.insertCopy(it) }
                 from.allSlots().executeAsList().forEach { to.insertSlot(it) }
@@ -123,6 +124,8 @@ class SqlBackupArchive(
                 }
                 // The Scryfall migration checkpoint travels with the data it describes.
                 from.allMeta().executeAsList().forEach { to.putMeta(it.meta_key, it.meta_value) }
+                // Localized printings belong to the copies in the backup. A backup from before they existed has none.
+                from.allLocalizedPrintings().executeAsList().forEach { to.putLocalizedPrinting(it) }
             }
         }
     }

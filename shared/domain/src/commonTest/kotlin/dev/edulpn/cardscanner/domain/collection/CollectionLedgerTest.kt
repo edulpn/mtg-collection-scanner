@@ -107,6 +107,22 @@ class CollectionLedgerTest {
     }
 
     @Test
+    fun theStandingBatchFollowsTheChainOfUndos() = runTest {
+        val add = ledger.commit("Add") { listOf(CopyAdded(sol)) }!!
+        assertEquals(add.id, ledger.standingBatch(add.id))
+
+        val undo = ledger.undo(add.id)
+        assertNull(ledger.standingBatch(add.id))
+
+        val redo = ledger.undo(undo.id)
+        assertEquals(redo.id, ledger.standingBatch(add.id))
+
+        val undoAgain = ledger.undo(redo.id)
+        assertNull(ledger.standingBatch(add.id))
+        assertEquals(undoAgain.id, store.batch(redo.id)?.undoneByBatchId)
+    }
+
+    @Test
     fun anUnknownBatchCantBeUndone() = runTest {
         assertFailsWith<CollectionError.NotFound> { ledger.undo(BatchId("nope")) }
     }

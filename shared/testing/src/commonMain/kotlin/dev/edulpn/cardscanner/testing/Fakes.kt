@@ -8,13 +8,16 @@ import dev.edulpn.cardscanner.domain.catalog.CatalogAction
 import dev.edulpn.cardscanner.domain.catalog.CatalogInstaller
 import dev.edulpn.cardscanner.domain.catalog.CatalogMeta
 import dev.edulpn.cardscanner.domain.catalog.CatalogStore
+import dev.edulpn.cardscanner.domain.catalog.CollectorNumber
 import dev.edulpn.cardscanner.domain.catalog.FreshnessManifest
 import dev.edulpn.cardscanner.domain.catalog.FreshnessSource
 import dev.edulpn.cardscanner.domain.catalog.InstallProgress
+import dev.edulpn.cardscanner.domain.catalog.Language
 import dev.edulpn.cardscanner.domain.catalog.NetworkStatus
 import dev.edulpn.cardscanner.domain.catalog.OracleId
 import dev.edulpn.cardscanner.domain.catalog.Printing
 import dev.edulpn.cardscanner.domain.catalog.PrintingId
+import dev.edulpn.cardscanner.domain.catalog.SetCode
 import kotlinx.coroutines.CompletableDeferred
 
 class FakeCatalogStore(
@@ -36,6 +39,12 @@ class FakeCatalogStore(
         allNamesCalls++
         return names
     }
+
+    override suspend fun printingAt(setCode: SetCode, collectorNumber: CollectorNumber): Printing? =
+        printings.filter { it.setCode == setCode && it.collectorNumber == collectorNumber }
+            .minWithOrNull(compareBy({ it.language != Language.ENGLISH }, { it.id.value }))
+
+    override suspend fun setCodes(): Set<SetCode> = printings.map { it.setCode }.toSet()
 }
 
 class FakeFreshnessSource(

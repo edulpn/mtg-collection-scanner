@@ -10,7 +10,10 @@ import dev.edulpn.cardscanner.domain.sync.SyncCardData
 /** A failed run is retried with WorkManager's backoff this many times; after that it waits for the next period. */
 private const val MAX_ATTEMPTS = 3
 
-/** Refreshes the catalog and applies Scryfall's card migrations in the background (spec §7.3). */
+/**
+ * Refreshes the catalog and applies Scryfall's card migrations in the background (spec §7.3), then fetches localized
+ * printings (at most 50 a run).
+ */
 class CardDataSyncWorker(
     context: Context,
     parameters: WorkerParameters,

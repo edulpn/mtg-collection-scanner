@@ -14,8 +14,10 @@ import dev.edulpn.cardscanner.data.catalog.ScryfallCardMapper
 import dev.edulpn.cardscanner.data.catalog.ScryfallCatalogInstaller
 import dev.edulpn.cardscanner.data.catalog.SqlCatalogStore
 import dev.edulpn.cardscanner.data.collection.CollectionDriverFactory
+import dev.edulpn.cardscanner.data.collection.ScryfallLocalizedPrintingSource
 import dev.edulpn.cardscanner.data.collection.ScryfallMigrationSource
 import dev.edulpn.cardscanner.data.collection.SqlCollectionStore
+import dev.edulpn.cardscanner.data.collection.SqlLocalizedPrintingStore
 import dev.edulpn.cardscanner.data.collection.SqlMigrationCheckpoint
 import dev.edulpn.cardscanner.data.collection.UuidIdGenerator
 import dev.edulpn.cardscanner.data.collection.db.CollectionDatabase
@@ -34,6 +36,8 @@ import dev.edulpn.cardscanner.domain.catalog.CatalogFreshnessPolicy
 import dev.edulpn.cardscanner.domain.catalog.CatalogInstaller
 import dev.edulpn.cardscanner.domain.catalog.CatalogStore
 import dev.edulpn.cardscanner.domain.catalog.FreshnessSource
+import dev.edulpn.cardscanner.domain.catalog.LocalizedPrintingSource
+import dev.edulpn.cardscanner.domain.catalog.LocalizedPrintingStore
 import dev.edulpn.cardscanner.domain.catalog.OracleId
 import dev.edulpn.cardscanner.domain.catalog.RefreshCatalog
 import dev.edulpn.cardscanner.domain.collection.AddCopies
@@ -55,6 +59,9 @@ import dev.edulpn.cardscanner.domain.collection.MigrationCheckpoint
 import dev.edulpn.cardscanner.domain.collection.MoveCopies
 import dev.edulpn.cardscanner.domain.collection.RemoveCopies
 import dev.edulpn.cardscanner.domain.collection.ReturnToOrigin
+import dev.edulpn.cardscanner.domain.scan.CommitScan
+import dev.edulpn.cardscanner.domain.scan.StartScanSession
+import dev.edulpn.cardscanner.domain.sync.ResolveLocalizedPrintings
 import dev.edulpn.cardscanner.domain.sync.SyncCardData
 import dev.edulpn.cardscanner.features.attention.NeedsAttentionViewModel
 import dev.edulpn.cardscanner.features.backup.BackupViewModel
@@ -126,6 +133,9 @@ private val domainModule = module {
     factoryOf(::CreateBackup)
     factoryOf(::RestoreBackup)
     factoryOf(::GetBackupOverview)
+    factoryOf(::ResolveLocalizedPrintings)
+    factoryOf(::CommitScan)
+    factoryOf(::StartScanSession)
 }
 
 private fun dataModule(config: AppConfig) = module {
@@ -158,6 +168,8 @@ private fun dataModule(config: AppConfig) = module {
     single<CollectionStore> { SqlCollectionStore(database = get(), io = get(Qualifiers.Io)) }
     single<CardMigrationSource> { ScryfallMigrationSource(client = get()) }
     single<MigrationCheckpoint> { SqlMigrationCheckpoint(database = get(), io = get(Qualifiers.Io)) }
+    single<LocalizedPrintingStore> { SqlLocalizedPrintingStore(database = get(), io = get(Qualifiers.Io)) }
+    single<LocalizedPrintingSource> { ScryfallLocalizedPrintingSource(client = get()) }
     single<BackupArchive> {
         SqlBackupArchive(
             driver = get(Qualifiers.CollectionDriver),

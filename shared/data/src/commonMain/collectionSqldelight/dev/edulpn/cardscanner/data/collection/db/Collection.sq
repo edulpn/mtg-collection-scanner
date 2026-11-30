@@ -63,6 +63,19 @@ CREATE TABLE collection_meta (
   meta_value TEXT NOT NULL
 );
 
+-- Printings in languages the catalog doesn't carry (spec §5.7), keyed by the catalog printing a copy points at.
+-- scryfall_id is NULL when Scryfall had no card for that language at checked_at. Added by migrations/1.sqm.
+CREATE TABLE localized_printing (
+  printing_id TEXT NOT NULL,
+  lang TEXT NOT NULL,
+  scryfall_id TEXT,
+  name TEXT,
+  image_small TEXT,
+  image_normal TEXT,
+  checked_at TEXT NOT NULL,
+  PRIMARY KEY (printing_id, lang)
+);
+
 INSERT INTO container(id, kind, name, parent_id, format, home_id, created_at)
 VALUES ('unsorted', 'UNSORTED', 'Unsorted', NULL, NULL, NULL, '1970-01-01T00:00:00Z');
 
@@ -182,3 +195,14 @@ DELETE FROM batch_event;
 
 deleteAllMeta:
 DELETE FROM collection_meta;
+
+-- Localized printings (spec §5.7).
+
+allLocalizedPrintings:
+SELECT * FROM localized_printing ORDER BY printing_id, lang;
+
+putLocalizedPrinting:
+INSERT OR REPLACE INTO localized_printing VALUES ?;
+
+deleteAllLocalizedPrintings:
+DELETE FROM localized_printing;

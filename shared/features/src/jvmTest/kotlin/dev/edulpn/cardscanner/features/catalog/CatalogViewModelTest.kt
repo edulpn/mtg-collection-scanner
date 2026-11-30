@@ -12,16 +12,19 @@ import dev.edulpn.cardscanner.domain.catalog.RefreshCatalog
 import dev.edulpn.cardscanner.domain.collection.ApplyScryfallMigrations
 import dev.edulpn.cardscanner.domain.collection.CardMigration
 import dev.edulpn.cardscanner.domain.collection.CollectionLedger
+import dev.edulpn.cardscanner.domain.sync.ResolveLocalizedPrintings
 import dev.edulpn.cardscanner.domain.sync.SyncCardData
 import dev.edulpn.cardscanner.features.ui.ViewState
 import dev.edulpn.cardscanner.testing.FakeCatalogInstaller
 import dev.edulpn.cardscanner.testing.FakeCatalogStore
 import dev.edulpn.cardscanner.testing.FakeClock
 import dev.edulpn.cardscanner.testing.FakeFreshnessSource
+import dev.edulpn.cardscanner.testing.FakeLocalizedPrintingSource
 import dev.edulpn.cardscanner.testing.FakeMigrationCheckpoint
 import dev.edulpn.cardscanner.testing.FakeMigrationSource
 import dev.edulpn.cardscanner.testing.FakeNetworkStatus
 import dev.edulpn.cardscanner.testing.InMemoryCollectionStore
+import dev.edulpn.cardscanner.testing.InMemoryLocalizedPrintingStore
 import dev.edulpn.cardscanner.testing.SequentialIds
 import dev.edulpn.cardscanner.testing.aCatalogMeta
 import dev.edulpn.cardscanner.testing.aPrinting
@@ -62,10 +65,12 @@ class CatalogViewModelTest {
     private val refresh = RefreshCatalog(store, freshness, installer, network, CatalogFreshnessPolicy(7.days, 7.days))
     private val migrations = FakeMigrationSource()
     private val checkpoint = FakeMigrationCheckpoint()
+    private val ledger = CollectionLedger(InMemoryCollectionStore(), FakeClock(), SequentialIds("batch"))
     private val sync = SyncCardData(
         refresh,
-        ApplyScryfallMigrations(CollectionLedger(InMemoryCollectionStore(), FakeClock(), SequentialIds("batch")), migrations, checkpoint, store),
+        ApplyScryfallMigrations(ledger, migrations, checkpoint, store),
         store,
+        ResolveLocalizedPrintings(ledger, store, InMemoryLocalizedPrintingStore(), FakeLocalizedPrintingSource(), FakeClock()),
     )
 
     @BeforeTest fun setUp() = Dispatchers.setMain(dispatcher)

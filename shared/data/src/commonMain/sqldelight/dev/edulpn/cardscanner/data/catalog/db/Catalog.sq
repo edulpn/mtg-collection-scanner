@@ -95,6 +95,12 @@ SELECT * FROM printing WHERE oracle_id = ? ORDER BY released_at DESC, set_code, 
 allNames:
 SELECT oracle_id, name FROM card_name;
 
+printingAt:
+SELECT * FROM printing WHERE set_code = ? AND collector_number = ? ORDER BY lang != 'en', id LIMIT 1;
+
+setCodes:
+SELECT DISTINCT set_code FROM printing;
+
 printingCount:
 SELECT count(*) FROM printing;
 

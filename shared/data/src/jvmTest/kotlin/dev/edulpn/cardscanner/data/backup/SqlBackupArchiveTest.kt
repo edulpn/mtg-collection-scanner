@@ -6,17 +6,25 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import dev.edulpn.cardscanner.data.catalog.newTempDirectory
 import dev.edulpn.cardscanner.data.collection.JdbcCollectionDriverFactory
 import dev.edulpn.cardscanner.data.collection.SqlCollectionStore
+import dev.edulpn.cardscanner.data.collection.SqlLocalizedPrintingStore
 import dev.edulpn.cardscanner.data.collection.SqlMigrationCheckpoint
 import dev.edulpn.cardscanner.data.collection.db.CollectionDatabase
+import dev.edulpn.cardscanner.data.collection.writeSchemaOneDatabase
+import dev.edulpn.cardscanner.domain.catalog.Language
+import dev.edulpn.cardscanner.domain.catalog.LocalizedPrinting
+import dev.edulpn.cardscanner.domain.catalog.PrintingId
 import dev.edulpn.cardscanner.domain.backup.BackupError
 import dev.edulpn.cardscanner.domain.backup.BackupNames
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent.ContainerCreated
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent.CopyAdded
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent.SlotAdded
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent.SlotFilled
+import dev.edulpn.cardscanner.domain.collection.BatchId
 import dev.edulpn.cardscanner.domain.collection.CollectionLedger
 import dev.edulpn.cardscanner.domain.collection.ContainerId
+import dev.edulpn.cardscanner.domain.collection.CopyId
 import dev.edulpn.cardscanner.domain.collection.FormatId
+import dev.edulpn.cardscanner.domain.collection.SlotId
 import dev.edulpn.cardscanner.testing.FakeClock
 import dev.edulpn.cardscanner.testing.SequentialIds
 import dev.edulpn.cardscanner.testing.aCopy
@@ -24,6 +32,7 @@ import dev.edulpn.cardscanner.testing.aDeck
 import dev.edulpn.cardscanner.testing.aFolder
 import dev.edulpn.cardscanner.testing.aPrinting
 import dev.edulpn.cardscanner.testing.aSlot
+import dev.edulpn.cardscanner.testing.testUuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import okio.FileSystem
@@ -50,6 +59,7 @@ class SqlBackupArchiveTest {
     private val clock = FakeClock()
     private val ledger = CollectionLedger(store, clock, SequentialIds("batch"))
     private val checkpoint = SqlMigrationCheckpoint(database, Dispatchers.Unconfined)
+    private val localized = SqlLocalizedPrintingStore(database, Dispatchers.Unconfined)
     private val archive = SqlBackupArchive(
         driver, database, JdbcCollectionDriverFactory(), FileSystem.SYSTEM, directory, appVersion = "0.1.0-test", io = Dispatchers.Unconfined,
     )
@@ -105,7 +115,7 @@ class SqlBackupArchiveTest {
             assertTrue(entries.all { it.method == ZipEntry.STORED })
             val manifest = zip.getInputStream(zip.getEntry("manifest.json")).readBytes().decodeToString()
             assertTrue("\"formatVersion\": 1" in manifest, manifest)
-            assertTrue("\"schemaVersion\": 1" in manifest, manifest)
+            assertTrue("\"schemaVersion\": 2" in manifest, manifest)
             assertTrue("\"appVersion\": \"0.1.0-test\"" in manifest, manifest)
             assertTrue("\"createdAt\": \"2026-11-30T02:15:00Z\"" in manifest, manifest)
             val databaseBytes = zip.getInputStream(zip.getEntry("collection.db")).readBytes()
@@ -210,11 +220,70 @@ class SqlBackupArchiveTest {
         seed()
         archive.create(name, at)
 
-        rewriteManifest { it.replace("\"schemaVersion\": 1", "\"schemaVersion\": 2") }
+        rewriteManifest { it.replace("\"schemaVersion\": 2", "\"schemaVersion\": 3") }
         assertFailsWith<BackupError.FromNewerVersion> { archive.open(name) }
 
-        rewriteManifest { it.replace("\"schemaVersion\": 2", "\"schemaVersion\": 1").replace("\"formatVersion\": 1", "\"formatVersion\": 2") }
+        rewriteManifest { it.replace("\"schemaVersion\": 3", "\"schemaVersion\": 2").replace("\"formatVersion\": 1", "\"formatVersion\": 2") }
         assertFailsWith<BackupError.FromNewerVersion> { archive.open(name) }
+    }
+
+    @Test
+    fun localizedPrintingsTravelWithTheBackup() = runTest {
+        seed()
+        val german = LocalizedPrinting(
+            sol.id, Language("de"), LocalizedPrinting.Details(PrintingId(testUuid(9_001)), "Sonnenring", null, "https://cards.scryfall.io/normal/de.jpg"), at,
+        )
+        localized.put(german)
+        archive.create(name, at)
+        // Fetched after the backup was made: a restore takes the collection back to before it.
+        localized.put(german.copy(language = Language("ja"), details = null))
+
+        ledger.reloadAfter { archive.restore(archive.open(name)) }
+
+        assertEquals(listOf(german), localized.all())
+    }
+
+    @Test
+    fun aBackupFromSchemaOneIsMigratedAndRestored() = runTest {
+        seed()
+        localized.put(LocalizedPrinting(sol.id, Language("de"), details = null, checkedAt = at))
+        val old = File((directory / "old.db").toString())
+        FileSystem.SYSTEM.createDirectories(directory)
+        writeSchemaOneDatabase(directory / "old.db")
+        val bytes = old.readBytes()
+        val sha256 = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        val manifest = """{"formatVersion": 1, "schemaVersion": 1, "appVersion": "0.1.0", "createdAt": "2026-11-20T10:00:00Z",
+            "counts": {"copies": 2, "containers": 3, "slots": 1, "batches": 2}, "sha256": "$sha256"}"""
+        ZipOutputStream(javaFile().outputStream()).use { out ->
+            out.putNextEntry(ZipEntry("manifest.json"))
+            out.write(manifest.encodeToByteArray())
+            out.closeEntry()
+            out.putNextEntry(ZipEntry("collection.db"))
+            out.write(bytes)
+            out.closeEntry()
+        }
+        old.delete()
+
+        val staged = archive.open(name)
+        assertEquals(1, staged.info.schemaVersion)
+        ledger.reloadAfter { archive.restore(staged) }
+
+        val state = ledger.current()
+        assertEquals("Binder", state.containers.getValue(ContainerId("folder-1")).name)
+        assertEquals(Language("de"), state.copies.getValue(CopyId("copy-1")).language)
+        assertEquals("migration-7", checkpoint.lastAppliedId())
+        assertEquals(CopyId("copy-2"), state.slots.getValue(SlotId("slot-1")).copyId)
+        assertEquals(ContainerId("deck-1"), state.copies.getValue(CopyId("copy-2")).containerId)
+        // The restored change log reads back, events included, and replaces the one it came over.
+        assertEquals(listOf("Add binder", "Fill deck"), ledger.history().map { it.label }.reversed())
+        assertEquals(listOf(2, 4), ledger.history().map { it.eventCount }.reversed())
+        assertEquals(4, store.batch(BatchId("old-batch-2"))!!.events.size)
+        // The old backup has no localized printings, so none are left over from the collection it replaced.
+        assertEquals(emptyList(), localized.all())
+        assertEquals(listOf(name), filesLeft())
+        // And the restored collection takes new changes.
+        ledger.commit("Add later") { listOf(CopyAdded(aCopy(3))) }
+        assertEquals(3, ledger.current().copies.size)
     }
 
     @Test

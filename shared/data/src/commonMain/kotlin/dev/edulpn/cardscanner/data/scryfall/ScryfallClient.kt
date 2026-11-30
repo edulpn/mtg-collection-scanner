@@ -7,6 +7,7 @@ import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentLength
+import io.ktor.http.encodeURLPathPart
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.readAvailable
 import okio.FileSystem
@@ -24,6 +25,19 @@ class ScryfallClient(
 
     /** One page of Scryfall's card migrations, newest first (spec §7.3 step 5). */
     suspend fun migrations(page: Int = 1): ListDto<MigrationDto> = getJson("/migrations?page=$page", ScryfallLane.GENERAL)
+
+    /**
+     * One card in one language (spec §5.7), or null when Scryfall has none. This is the rate-limited lookup lane:
+     * one request a second.
+     */
+    suspend fun localizedCard(setCode: String, collectorNumber: String, language: String): LocalizedCardDto? {
+        val path = listOf("cards", setCode, collectorNumber, language).joinToString("/", prefix = "/") { it.encodeURLPathPart() }
+        return try {
+            getJson<LocalizedCardDto>(path, ScryfallLane.CARD_LOOKUP)
+        } catch (e: ScryfallException.Http) {
+            if (e.status == HttpStatusCode.NotFound.value) null else throw e
+        }
+    }
 
     /** Streams a `*.scryfall.io` file to [destination]. File hosts have no rate limit, so this skips the limiter. */
     suspend fun download(

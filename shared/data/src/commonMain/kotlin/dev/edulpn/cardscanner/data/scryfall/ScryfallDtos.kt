@@ -42,3 +42,21 @@ data class MigrationDto(
     @SerialName("new_scryfall_id") val newId: String? = null,
     @SerialName("performed_at") val performedAt: String? = null,
 )
+
+/** The fields of a card object that differ by language: what `/cards/:set/:number/:lang` is asked for (spec §5.7). */
+@Serializable
+data class LocalizedCardDto(
+    val id: String,
+    val lang: String,
+    val name: String,
+    @SerialName("printed_name") val printedName: String? = null,
+    @SerialName("image_uris") val imageUris: ImageUrisDto? = null,
+    @SerialName("card_faces") val cardFaces: List<LocalizedFaceDto>? = null,
+)
+
+@Serializable
+data class LocalizedFaceDto(
+    val name: String,
+    @SerialName("printed_name") val printedName: String? = null,
+    @SerialName("image_uris") val imageUris: ImageUrisDto? = null,
+)

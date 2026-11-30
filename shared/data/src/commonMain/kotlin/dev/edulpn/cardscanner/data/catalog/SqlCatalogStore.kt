@@ -6,9 +6,11 @@ import dev.edulpn.cardscanner.data.catalog.db.CatalogQueries
 import dev.edulpn.cardscanner.domain.catalog.CardName
 import dev.edulpn.cardscanner.domain.catalog.CatalogMeta
 import dev.edulpn.cardscanner.domain.catalog.CatalogStore
+import dev.edulpn.cardscanner.domain.catalog.CollectorNumber
 import dev.edulpn.cardscanner.domain.catalog.OracleId
 import dev.edulpn.cardscanner.domain.catalog.Printing
 import dev.edulpn.cardscanner.domain.catalog.PrintingId
+import dev.edulpn.cardscanner.domain.catalog.SetCode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlin.time.ExperimentalTime
@@ -44,6 +46,14 @@ class SqlCatalogStore(
         holder.read { db ->
             db.catalogQueries.allNames { oracleId, name -> CardName(OracleId(oracleId), name) }.executeAsList()
         }.orEmpty()
+    }
+
+    override suspend fun printingAt(setCode: SetCode, collectorNumber: CollectorNumber): Printing? = withContext(io) {
+        holder.read { it.catalogQueries.printingAt(setCode.value, collectorNumber.value).executeAsOneOrNull()?.toDomain() }
+    }
+
+    override suspend fun setCodes(): Set<SetCode> = withContext(io) {
+        holder.read { db -> db.catalogQueries.setCodes().executeAsList().map(SetCode::of).toSet() }.orEmpty()
     }
 
     private fun readMeta(queries: CatalogQueries): CatalogMeta? {

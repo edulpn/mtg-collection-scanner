@@ -142,8 +142,6 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **SQL property test never restarts the ledger.** `SqlCollectionPropertiesTest` reloads through a fresh `SqlCollectionStore` on the same database, but never builds a second `CollectionLedger` over it to check the log and undo still work after a restart. [M1a Task 11]
 - **`UuidIdGeneratorTest` doesn't check the version nibble or variant bits.** [M1a Task 11]
 
-- **No recovery when `collection.db` fails its invariants on load.** `CollectionLedger.loaded` throws, so one bad row makes the whole collection unreadable. M1b needs a recovery path (offer restore from backup, export the raw data). [M1a PR review]
-
 - **`printings(ids)` chunking isn't really tested.** The JVM test's SQLite allows 32,766 variables, so the 602-id test would pass without chunking. Test the chunker on its own, or on a driver with a 999 limit. [M1b plan review]
 - **`groupByCard`'s tie-break by printing id and `printings(ids)` de-duplicating ids are untested.** [M1b Task 1]
 - **`FakeCatalogStore.printings` scans `ids` linearly.** Convert to a set first; only tests are affected. [M1b Task 1]

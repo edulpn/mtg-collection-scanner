@@ -58,6 +58,8 @@ import dev.edulpn.cardscanner.domain.collection.ContainerId
 import dev.edulpn.cardscanner.domain.collection.CopiesNeedingAttention
 import dev.edulpn.cardscanner.domain.sync.SyncCardData
 import dev.edulpn.cardscanner.features.attention.NeedsAttentionViewModel
+import dev.edulpn.cardscanner.features.backup.BackupViewModel
+import dev.edulpn.cardscanner.features.recovery.CollectionHealthViewModel
 import dev.edulpn.cardscanner.features.card.CardViewModel
 import dev.edulpn.cardscanner.features.changes.HistoryViewModel
 import dev.edulpn.cardscanner.features.changes.UndoViewModel
@@ -178,6 +180,8 @@ private val featuresModule = module {
     viewModelOf(::UndoViewModel)
     viewModelOf(::HistoryViewModel)
     viewModelOf(::NeedsAttentionViewModel)
+    viewModelOf(::BackupViewModel)
+    viewModelOf(::CollectionHealthViewModel)
     // Navigation arguments arrive as Koin parameters (spec §4.3).
     viewModel { (containerId: String) ->
         ContainerViewModel(ContainerId(containerId), get(), get(), get(), get(), get(), get(), get())

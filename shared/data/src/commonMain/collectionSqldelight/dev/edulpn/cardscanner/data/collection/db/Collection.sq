@@ -135,3 +135,50 @@ INSERT OR REPLACE INTO collection_meta(meta_key, meta_value) VALUES (?, ?);
 
 metaValue:
 SELECT meta_value FROM collection_meta WHERE meta_key = ?;
+
+-- Backup and restore (spec §9). A restore empties every table and copies the backup's rows in, in one transaction.
+
+countContainers:
+SELECT count(*) FROM container;
+
+countCopies:
+SELECT count(*) FROM card_copy;
+
+countSlots:
+SELECT count(*) FROM deck_slot;
+
+countBatches:
+SELECT count(*) FROM batch;
+
+allBatches:
+SELECT * FROM batch ORDER BY seq;
+
+eventRowsOf:
+SELECT * FROM batch_event WHERE batch_id = ? ORDER BY position;
+
+allMeta:
+SELECT * FROM collection_meta;
+
+insertBatchRow:
+INSERT INTO batch VALUES ?;
+
+insertEventRow:
+INSERT INTO batch_event VALUES ?;
+
+deleteAllContainers:
+DELETE FROM container;
+
+deleteAllCopies:
+DELETE FROM card_copy;
+
+deleteAllSlots:
+DELETE FROM deck_slot;
+
+deleteAllBatches:
+DELETE FROM batch;
+
+deleteAllEvents:
+DELETE FROM batch_event;
+
+deleteAllMeta:
+DELETE FROM collection_meta;

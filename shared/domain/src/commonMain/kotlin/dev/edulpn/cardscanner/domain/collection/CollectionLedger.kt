@@ -3,8 +3,11 @@
 package dev.edulpn.cardscanner.domain.collection
 
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -27,6 +30,14 @@ class CollectionLedger(
 
     /** Null until the collection has been loaded; then always the latest committed state. */
     val state: StateFlow<CollectionState?> = _state.asStateFlow()
+
+    private val _committed = MutableSharedFlow<Batch>(extraBufferCapacity = 64)
+
+    /**
+     * Every batch committed from now on, undos included, each once it is saved and published. The Undo snackbar and
+     * History listen here (spec §6.6). Nothing is replayed to collectors that start later.
+     */
+    val committed: SharedFlow<Batch> = _committed.asSharedFlow()
 
     /** The current state, loading it on first use. */
     suspend fun current(): CollectionState = mutex.withLock { loaded() }
@@ -59,7 +70,7 @@ class CollectionLedger(
         } catch (_: CollectionError.InvalidOperation) {
             throw CollectionError.UndoConflict("later changes depend on it.")
         }
-        val batch = Batch(BatchId(ids.next()), "Undo: ${target.label}", clock.now(), inverse, undoesBatchId = target.id)
+        val batch = Batch(BatchId(ids.next()), undoLabel(target.label), clock.now(), inverse, undoesBatchId = target.id)
         persist(batch, next)
         batch
     }
@@ -67,12 +78,16 @@ class CollectionLedger(
     suspend fun history(limit: Int = 200): List<BatchSummary> = store.history(limit)
 
     /**
-     * Writes [batch] and publishes [next]. Both run even if the caller is cancelled: a write can finish after the
-     * caller's scope is gone (a screen closed), and the published state must never fall behind what was saved.
+     * Writes [batch], publishes [next] and announces the batch. All three run even if the caller is cancelled: a write
+     * can finish after the caller's scope is gone (a screen closed), and the published state must never fall behind
+     * what was saved.
      */
-    private suspend fun persist(batch: Batch, next: CollectionState) = withContext(NonCancellable) {
-        store.commit(batch)
-        _state.value = next
+    private suspend fun persist(batch: Batch, next: CollectionState) {
+        withContext(NonCancellable) {
+            store.commit(batch)
+            _state.value = next
+            _committed.tryEmit(batch)
+        }
     }
 
     private suspend fun loaded(): CollectionState =
@@ -80,4 +95,14 @@ class CollectionLedger(
             loadedState.checkInvariants()
             _state.value = loadedState
         }
+}
+
+private const val UNDO_PREFIX = "Undo: "
+private const val REDO_PREFIX = "Redo: "
+
+/** "Undo: Move 3 cards"; undoing that gives "Redo: Move 3 cards" rather than "Undo: Undo: Move 3 cards". */
+internal fun undoLabel(label: String): String = when {
+    label.startsWith(UNDO_PREFIX) -> REDO_PREFIX + label.removePrefix(UNDO_PREFIX)
+    label.startsWith(REDO_PREFIX) -> UNDO_PREFIX + label.removePrefix(REDO_PREFIX)
+    else -> UNDO_PREFIX + label
 }

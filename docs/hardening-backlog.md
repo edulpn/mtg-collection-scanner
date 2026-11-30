@@ -7,8 +7,6 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Stale search cache after a schema-mismatch reset.** `CatalogDatabaseHolder` deletes the current catalog when its `schema_version` is missing or wrong, but doesn't bump `version`. `DefaultCardSearchRepository` keys its matcher cache on `version`, so it can keep serving names from the deleted catalog until the next swap. Fix: bump `version` on that reset too, and add a test. [Task 7 review]
 - **Candidate sidecar cleanup assumes a clean close.** `swapIn` deletes the candidate's `-wal`/`-shm`/`-journal` files before the atomic move. That's safe only if the builder closed the driver cleanly, which checkpoints the WAL. Consider an explicit `PRAGMA wal_checkpoint(TRUNCATE)` or `journal_mode=DELETE` on the candidate, plus a test. [Task 7 review]
 
-- **Search query cleared when a sync finishes.** On the emulator, typing a query during **Sync now** worked. When the new catalog swapped in, the search screen came back empty ("Type at least two letters…"). The catalog gate probably recreates its content when the status changes. Keep the query, for example by hoisting `CardSearchViewModel` above the gate or keying the content so it isn't rebuilt. [M0 emulator check]
-
 - **Art Series over-fetch is a heuristic.** Search fetches `limit * 2` matches and sorts Art Series last. If more than `limit` Art Series matches outscore every real card, real cards can still drop out of the results. Fix properly by letting the matcher skip or penalise Art Series oracle IDs, so the limit counts real cards only. [PR #1 review]
 
 - **Deleted-printing reports are one-shot, and migration batches can be undone.** `ApplyScryfallMigrations` reports copies on printings Scryfall deleted only once, then moves its checkpoint on. A user can also undo the "Scryfall card updates" batch, and nothing re-applies it. In M1b:
@@ -47,6 +45,36 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Collection screens rebuild everything on each selection toggle.** `ContainerViewModel` and `DeckViewModel` rerun `build()` (catalog lookups, `needsAttention()` on the home, `checkDeck` with one query per entry on decks) for every toggle and message. Do the heavy part in `ledger.state.mapLatest { … }` and combine its result with selection and message. [M1b plan review]
 - **The snackbar after an undo reads "Undo: Add Sol Ring" next to an Undo button that redoes.** Consider "Undone: …" with a Redo action. [M1b plan review]
 - **History shows times in UTC.** Local time needs kotlinx-datetime or a platform formatter. [M1b plan review]
+- **`CardLookup` asks for newest printings one card at a time.** The newest-printing fallback calls `printingsOf` once per oracle id, so a large unbuilt deck makes N queries. Add a bulk `newestPrintings(oracleIds)` to the port. [M1b Task 1]
+- **A deck row whose copy's printing is missing from the catalog shows a different printing.** `CardInfo.printingFor` falls through to the preferred or newest printing, which hides that the copy needs attention. Return null (or flag it) when the filler's printing is unknown. [M1b Task 1]
+- **`CollectionLedger.committed` drops batches silently when a collector is 64 behind.** `tryEmit`'s result is ignored. Log it, or suspend with `emit` outside the mutex. [M1b Task 2]
+- **Undo and History catch only `CollectionError`.** Any other store exception escapes `viewModelScope` and crashes the app. Catch storage failures and show them as a message. [M1b Task 2]
+- **History drops a pending message when `reload()` ends in Error or Empty.** [M1b Task 2]
+- **`undoLabel` relabels a user batch whose own label starts with "Undo: " or "Redo: ".** Store an inverse flag on the batch instead of parsing the label. [M1b Task 2]
+- **A folder's selection keeps ids of cards that vanished.** `ContainerViewModel` prunes selection only in the shown state, so a card removed (e.g. by an undo from History) and brought back reappears selected. Prune the `selection` flow itself in `build`. [M1b Task 3]
+- **An empty folder is `Loaded` with empty lists, never `Empty`.** Defensible (the state carries the container and its actions), but `ContainerScreen`'s `Empty` branch is dead code. Drop it or document the exception to the rule. [M1b Task 3]
+- **Deleting a folder can briefly show "This folder" not found** before `onDeleted` pops the screen. [M1b Task 3]
+- **Card detail resets a hand-picked "add to" destination when the context container is renamed** (`remember(state.addTarget)` in `CardScreen`). [M1b Task 4]
+- **`finishes.minBy` in `CardScreen` throws for a printing with no finishes.** It relies on a catalog invariant; use `minByOrNull` with a fallback. [M1b Task 4]
+- **Card detail shows conditions as raw enum names (NM, LP…).** Fine as abbreviations; give them labels when localising. [M1b Task 4]
+- **`CardViewModel.addToDeckList` trusts the UI to call it only when the context is a deck.** Guard it in the ViewModel. [M1b Task 4]
+- **A second tap on Fill pops two screens.** `FillMissingViewModel.confirm` has no in-flight guard: the second call fills nothing, still calls `onDone()`, and the deck screen is popped along with Fill missing. Ignore `confirm` while a fill is running, or pop `FillMissingRoute` specifically. [M1b Task 5]
+- **A deck's selection keeps ids of entries that vanished.** `DeckViewModel` prunes selection only in the shown state, so an entry removed and brought back by an undo reappears selected. Prune the `selection` flow itself (same fix as the folder screen's). [M1b Task 5]
+- **Deck and Fill missing show raw exception messages** for failures that aren't a `CollectionError`. Show a plain "couldn't save" message with what to do. [M1b Task 5]
+- **A failing `checkDeck` hides the deck's warnings silently.** `DeckViewModel` swallows the failure. Say that the deck couldn't be checked. [M1b Task 5]
+- **Moving a selection of only missing entries opens "Move 0 cards to…".** The "nothing to move" message appears only after a target is picked. Check before opening the sheet. Deck actions also read the selection from `_state`, which lags `toggle`. [M1b Task 5]
+- **Deleting a deck can briefly show "This deck no longer exists."** before `onDeleted` pops the screen, and `DeckScreen`'s `Empty` branch is never emitted. [M1b Task 5]
+- **Fill missing keeps stale rows after a failed fill,** and `retry()` can run while a load is in flight. Reload on failure and guard `retry()`. [M1b Task 5]
+- **`ChoiceRow`'s `RadioButton` has its own click inside a `selectable` row** (`DeckComponents.kt`), so screen readers see two targets. Use `onClick = null` with `Role.RadioButton` on the row. [M1b Task 5]
+- **A double tap on Back can pop the start destination** and leave a blank screen. Guard each `onBack` with `navController.previousBackStackEntry != null`. [M1b Task 7]
+- **A change committed while the Undo snackbar shows replaces it,** so the earlier change's Undo is only in History. After a rotation the retained snackbar shows again for its full duration. [M1b Task 7]
+- **Screen messages and the Undo snackbar share one host** and queue behind each other for up to 4 seconds. [M1b Task 7]
+- **Screens keep old card data after a catalog update.** `ContainerViewModel`, `NeedsAttentionViewModel` and `CardViewModel` re-read the catalog only when the collection changes, so after an update swaps in, the home's needs-attention banner and card names stay old until the next change or a restart. Also observe the catalog's version (`CatalogDatabaseHolder.version`, through a port). [M1b PR review]
+- **A card can't be added to a deck's commander zone or sideboard.** Card detail always adds to Main, and `ManageSlots.setZone` has no UI, so a Commander deck gets a commander only by moving a copy in from elsewhere. Add a zone picker on add, or a "change zone" action on deck entries. [M1b PR review]
+- **Rotating the screen resets unsaved input.** Card detail's count, finish and condition, the dialogs' text and the move sheet use `remember`; on the emulator a count of 3 went back to 1. Use `rememberSaveable`. [M1b PR review]
+- **A screen message can show twice.** Leaving a screen while its message shows cancels `ScreenMessage` before `onShown()`, so the message appears again on return or after a rotation. Clear the message before showing it. [M1b PR review]
+- **A double tap on a row opens its screen twice** (`CollectionDestinations.kt`, `DeckDestinations.kt`). One guard can cover this, the double Back and the double Fill above. [M1b PR review]
+- **Changing a copy's printing keeps its old language** (`CardViewModel`). Set `language` from the new printing. [M1b PR review]
 
 ## Test coverage gaps
 
@@ -88,6 +116,19 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **No recovery when `collection.db` fails its invariants on load.** `CollectionLedger.loaded` throws, so one bad row makes the whole collection unreadable. M1b needs a recovery path (offer restore from backup, export the raw data). [M1a PR review]
 
 - **`printings(ids)` chunking isn't really tested.** The JVM test's SQLite allows 32,766 variables, so the 602-id test would pass without chunking. Test the chunker on its own, or on a driver with a 999 limit. [M1b plan review]
+- **`groupByCard`'s tie-break by printing id and `printings(ids)` de-duplicating ids are untested.** [M1b Task 1]
+- **`FakeCatalogStore.printings` scans `ids` linearly.** Convert to a set first; only tests are affected. [M1b Task 1]
+- **Nothing tests that `committed` stays silent when `store.commit` fails, or still emits when the caller is cancelled.** [M1b Task 2]
+- **`NeedsAttentionViewModel`'s Error and `retry()` path is untested** (e.g. `printingsOf` throwing). [M1b Task 6]
+- **Nothing tests the attention row text switching between "pick another printing" and "no printing left; you can remove it".** [M1b Task 6]
+- **`ContainerViewModel` lacks tests for selection pruning, the watch-failure Error path and `retry()`, `removeSelected`, and creating a deck from the home.** [M1b Task 3]
+- **`CardViewModel` lacks tests for move, remove, Error and `retry()`, and owned copies of a card the catalog no longer lists.** [M1b Task 4]
+- **`DeckViewModel` and `FillMissingViewModel` lack tests for a successful move, removing a filled entry, dismantling to a folder, rename, the deck-not-found Error and `retry()`, a failed fill, and taking a copy from another deck. `describe` has three untested warning cases.** [M1b Task 5]
+- **Nothing tests the `parametersOf` arity or types of the ViewModel definitions.** `verify()` checks constructors only, so a destination passing the wrong parameters would crash on navigation. Add a test that resolves each ViewModel with its parameters. [M1b Task 7]
+- **The UI tests skip some of the flows they are named for.** Fill missing starts on its own screen, so the deck menu's "Fill missing" item is never clicked; the Return test doesn't check what the screen shows afterwards; Move and Return from a deck's selection bar, and Undo from the snackbar, have no UI test. [M1b Task 8]
+- **UI tests never clear their ViewModels,** so each one's `viewModelScope` collectors stay alive until the test worker exits. Clear the `ViewModelStore` when a test ends. [M1b Task 8]
+- **The Compose UI tests wait with the default 1-second timeout** (`MoveAndReturnUiTest`, `DeckFillAndDismantleUiTest`). They pass on CI's Linux runner, but a cold runner could make them flaky. Give the waits explicit timeouts. [M1b PR review]
+- **Every `:shared:features` JVM test now has a real `Dispatchers.Main`** (from `kotlinx-coroutines-swing`, which the UI tests need), so a ViewModel test that forgets `setMain` no longer fails fast. [M1b Task 8]
 
 ## Spec and code alignment
 
@@ -118,6 +159,9 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **`RemoveCopies` takes an unused `ids` parameter.** [M1a Task 5]
 
 - **`ManageContainers.moveInto` labels every batch "Move folder"**, decks included. [M1a Task 7]
+- **`CardImage` hands Coil a null model when a printing has no image URL,** so the image loader still runs a (network-free) request. Skip `AsyncImage` when the URL is null. [M1b Task 8]
+- **`AppModules.kt`'s new imports are not in alphabetical order.** [M1b Task 7]
+- **The pinned JDK's download isn't checksummed or refreshed.** `gradle/gradle-daemon-jvm.properties` points at one fixed Temurin 21 build, fetched without a checksum on machines that lack Temurin 21, and Dependabot doesn't update it. Re-run `./gradlew updateDaemonJvm` now and then, and consider `org.gradle.java.installations.auto-download=false` on CI so a mismatch fails instead of downloading. [M1b PR review]
 
 ## Repository settings (owner action)
 

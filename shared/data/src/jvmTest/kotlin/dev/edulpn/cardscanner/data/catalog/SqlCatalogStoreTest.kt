@@ -125,4 +125,19 @@ class SqlCatalogStoreTest {
 
         assertEquals(printing, store.printing(printing.id))
     }
+
+    @Test
+    fun looksUpManyPrintingsAtOnce() = runTest {
+        val rows = listOf(row(1), row(2), row(3))
+        buildCandidate(rows, meta)
+        holder.swapIn(files.next)
+        // More ids than one query takes, most of them unknown.
+        val asked = listOf(rows[0].printing.id, rows[2].printing.id) + (100 until 700).map { aPrinting(it).id }
+
+        assertEquals(
+            mapOf(rows[0].printing.id to rows[0].printing, rows[2].printing.id to rows[2].printing),
+            store.printings(asked),
+        )
+        assertEquals(emptyMap(), store.printings(emptyList()))
+    }
 }

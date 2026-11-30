@@ -39,6 +39,9 @@ kotlin {
             implementation(projects.shared.testing)
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
+            implementation(compose.desktop.currentOs)
+            implementation(libs.compose.ui.test)
+            implementation(libs.kotlinx.coroutines.swing) // Dispatchers.Main for viewModelScope on the desktop
         }
     }
 }

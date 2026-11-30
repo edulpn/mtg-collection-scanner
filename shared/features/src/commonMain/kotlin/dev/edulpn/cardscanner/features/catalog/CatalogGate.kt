@@ -26,19 +26,22 @@ fun CatalogGate(
     when (state) {
         ViewState.Loading, ViewState.Empty -> CenteredMessage("Checking card data…", showProgress = true)
         is ViewState.Error -> ErrorMessage(state.error, onRetry)
-        is ViewState.Loaded -> when (val status = state.value) {
-            is CatalogStatus.NeedsDownloadConsent -> CenteredMessage(
-                "Card Scanner needs Scryfall's card list (${megabytes(status.compressedSizeBytes)}) before it can search. " +
-                    "You're on mobile data.",
-            ) {
-                Button(onClick = onDownload) { Text("Download now") }
+        is ViewState.Loaded -> {
+            val status = state.value
+            when {
+                status is CatalogStatus.NeedsDownloadConsent -> CenteredMessage(
+                    "Card Scanner needs Scryfall's card list (${megabytes(status.compressedSizeBytes)}) before it can search. " +
+                        "You're on mobile data.",
+                ) {
+                    Button(onClick = onDownload) { Text("Download now") }
+                }
+                status is CatalogStatus.Installing && status.current == null ->
+                    CenteredMessage(progressText(status.progress), showProgress = true)
+                // One call site for Ready and for an update over a usable catalog. Two call sites would be two
+                // places in the composition, so an update starting or ending would throw the content away,
+                // and with it the navigation back stack.
+                else -> content(status)
             }
-            is CatalogStatus.Installing -> if (status.current == null) {
-                CenteredMessage(progressText(status.progress), showProgress = true)
-            } else {
-                content(status)
-            }
-            is CatalogStatus.Ready -> content(status)
         }
     }
 }

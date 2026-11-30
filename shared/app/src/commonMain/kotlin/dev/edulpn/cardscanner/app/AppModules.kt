@@ -2,6 +2,15 @@
 
 package dev.edulpn.cardscanner.app
 
+import app.cash.sqldelight.db.SqlDriver
+import dev.edulpn.cardscanner.data.backup.FileBackupSettings
+import dev.edulpn.cardscanner.data.backup.SqlBackupArchive
+import dev.edulpn.cardscanner.domain.backup.BackupArchive
+import dev.edulpn.cardscanner.domain.backup.BackupSettings
+import dev.edulpn.cardscanner.domain.backup.CreateBackup
+import dev.edulpn.cardscanner.domain.backup.GetBackupOverview
+import dev.edulpn.cardscanner.domain.backup.RestoreBackup
+import okio.Path
 import dev.edulpn.cardscanner.data.catalog.CatalogBuilder
 import dev.edulpn.cardscanner.data.catalog.CatalogDatabaseHolder
 import dev.edulpn.cardscanner.data.catalog.CatalogFiles
@@ -78,11 +87,18 @@ object Qualifiers {
     val Io = named("io")
     val Compute = named("compute")
     val CatalogDirectory = named("catalogDirectory")
+
+    /** The app's own backup directory: staged `.mtgbackup` files, before-restore copies and the backup settings. */
+    val BackupDirectory = named("backupDirectory")
+
+    /** The one open connection to `collection.db`. */
+    val CollectionDriver = named("collectionDriver")
 }
 
 /**
  * The composition root. Platform modules add: `HttpClientEngine`, `okio.FileSystem`, `okio.Path` named
- * [Qualifiers.CatalogDirectory], `CatalogDriverFactory`, `CollectionDriverFactory` and `NetworkStatus`.
+ * [Qualifiers.CatalogDirectory] and [Qualifiers.BackupDirectory], `CatalogDriverFactory`, `CollectionDriverFactory`,
+ * `NetworkStatus`, `BackupFolder` and `BackupDocuments`.
  */
 fun appModules(config: AppConfig): List<Module> = listOf(domainModule, dataModule(config), featuresModule)
 
@@ -105,6 +121,9 @@ private val domainModule = module {
     singleOf(::SyncCardData) // one instance, so the app and the scheduler share its lock
     factoryOf(::CardLookup)
     factoryOf(::CopiesNeedingAttention)
+    factoryOf(::CreateBackup)
+    factoryOf(::RestoreBackup)
+    factoryOf(::GetBackupOverview)
 }
 
 private fun dataModule(config: AppConfig) = module {
@@ -132,10 +151,25 @@ private fun dataModule(config: AppConfig) = module {
         )
     }
     single<IdGenerator> { UuidIdGenerator() }
-    single { CollectionDatabase(get<CollectionDriverFactory>().open()) }
+    single<SqlDriver>(Qualifiers.CollectionDriver) { get<CollectionDriverFactory>().open() }
+    single { CollectionDatabase(get<SqlDriver>(Qualifiers.CollectionDriver)) }
     single<CollectionStore> { SqlCollectionStore(database = get(), io = get(Qualifiers.Io)) }
     single<CardMigrationSource> { ScryfallMigrationSource(client = get()) }
     single<MigrationCheckpoint> { SqlMigrationCheckpoint(database = get(), io = get(Qualifiers.Io)) }
+    single<BackupArchive> {
+        SqlBackupArchive(
+            driver = get(Qualifiers.CollectionDriver),
+            database = get(),
+            drivers = get(),
+            fileSystem = get(),
+            directory = get(Qualifiers.BackupDirectory),
+            appVersion = config.appVersion,
+            io = get(Qualifiers.Io),
+        )
+    }
+    single<BackupSettings> {
+        FileBackupSettings(fileSystem = get(), file = get<Path>(Qualifiers.BackupDirectory) / "settings.json", io = get(Qualifiers.Io))
+    }
 }
 
 private val featuresModule = module {

@@ -29,6 +29,8 @@ dependencies {
     implementation(projects.shared.features)
     implementation(libs.androidx.activity.compose)
     implementation(libs.koin.android)
+    // The manifest switches off WorkManager's own startup entry, which lint checks against this module's classpath.
+    implementation(libs.androidx.work.runtime)
     testImplementation(libs.junit)
     testImplementation(libs.koin.test)
     testImplementation(libs.ktor.client.core)

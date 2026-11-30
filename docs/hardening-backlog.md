@@ -49,6 +49,10 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **History shows times in UTC.** Local time needs kotlinx-datetime or a platform formatter. [M1b plan review]
 - **`CardLookup` asks for newest printings one card at a time.** The newest-printing fallback calls `printingsOf` once per oracle id, so a large unbuilt deck makes N queries. Add a bulk `newestPrintings(oracleIds)` to the port. [M1b Task 1]
 - **A deck row whose copy's printing is missing from the catalog shows a different printing.** `CardInfo.printingFor` falls through to the preferred or newest printing, which hides that the copy needs attention. Return null (or flag it) when the filler's printing is unknown. [M1b Task 1]
+- **`CollectionLedger.committed` drops batches silently when a collector is 64 behind.** `tryEmit`'s result is ignored. Log it, or suspend with `emit` outside the mutex. [M1b Task 2]
+- **Undo and History catch only `CollectionError`.** Any other store exception escapes `viewModelScope` and crashes the app. Catch storage failures and show them as a message. [M1b Task 2]
+- **History drops a pending message when `reload()` ends in Error or Empty.** [M1b Task 2]
+- **`undoLabel` relabels a user batch whose own label starts with "Undo: " or "Redo: ".** Store an inverse flag on the batch instead of parsing the label. [M1b Task 2]
 
 ## Test coverage gaps
 
@@ -92,6 +96,7 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **`printings(ids)` chunking isn't really tested.** The JVM test's SQLite allows 32,766 variables, so the 602-id test would pass without chunking. Test the chunker on its own, or on a driver with a 999 limit. [M1b plan review]
 - **`groupByCard`'s tie-break by printing id and `printings(ids)` de-duplicating ids are untested.** [M1b Task 1]
 - **`FakeCatalogStore.printings` scans `ids` linearly.** Convert to a set first; only tests are affected. [M1b Task 1]
+- **Nothing tests that `committed` stays silent when `store.commit` fails, or still emits when the caller is cancelled.** [M1b Task 2]
 
 ## Spec and code alignment
 

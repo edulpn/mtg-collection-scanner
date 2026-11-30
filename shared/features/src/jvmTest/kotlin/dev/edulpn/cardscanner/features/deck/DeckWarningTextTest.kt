@@ -17,4 +17,13 @@ class DeckWarningTextTest {
         assertEquals("3 commanders; this format allows 1–2.", describe(DeckWarning.CommanderCount(3, 1..2)))
         assertEquals("2 cards in Sideboard, which this format doesn't use.", describe(DeckWarning.ZoneNotInFormat(Zone.SIDEBOARD, 2)))
     }
+
+    @Test
+    fun aCountOfOneIsSingular() {
+        assertEquals("1 card; this format needs 100.", describe(DeckWarning.DeckSize(1, 100..100)))
+        assertEquals("1 card in Sideboard, which this format doesn't use.", describe(DeckWarning.ZoneNotInFormat(Zone.SIDEBOARD, 1)))
+        assertEquals("1 commander; this format allows 2.", describe(DeckWarning.CommanderCount(1, 2..2)))
+        assertEquals("0 signature spells; this format allows 1.", describe(DeckWarning.SignatureSpellCount(0, 1..1)))
+        assertEquals("1 signature spell; this format allows 0.", describe(DeckWarning.SignatureSpellCount(1, 0..0)))
+    }
 }

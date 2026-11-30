@@ -14,4 +14,7 @@ sealed class CollectionError(message: String) : Exception(message) {
     class InvalidOperation(reason: String) : CollectionError(reason)
 
     class UndoConflict(reason: String) : CollectionError("Can't undo this: $reason")
+
+    /** The stored collection doesn't load or breaks a rule of the model. The app then offers a restore (spec §9). */
+    class Unreadable(reason: String) : CollectionError("The collection couldn't be opened: $reason")
 }

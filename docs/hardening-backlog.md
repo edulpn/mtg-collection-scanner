@@ -31,7 +31,6 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 
 - **`collection.db` has no foreign keys.** `card_copy.container_id`, `deck_slot.deck_id`/`copy_id` and `batch_event.batch_id` are unchecked, so integrity rests on `CollectionState` alone. Add FKs or record the choice. [M1a Task 9]
 - **`markUndone` is unguarded.** It silently updates 0 rows for an unknown `undoesBatchId` and overwrites an existing `undone_by_id`; only the ledger prevents both. [M1a Task 9]
-- **Unknown event types fail to decode.** `ignoreUnknownKeys` doesn't cover an unknown event `type`, so a log written by a newer app version throws on read (matters for restoring newer backups, §9). [M1a Task 9]
 
 - **Deck origins on Dismantle and deck delete.** Deleting deck D moves a copy whose origin is deck E into E with `recordOrigin = false`, so it sits in E with origin E: Return does nothing and Dismantling E sends it to Unsorted. Settle together with the next item: skip deck origins, or record D as the origin. [M1a PR review]
 - **Dismantle can send copies into another deck.** A copy whose origin is another deck (moved deck to deck) goes back into that deck on Dismantle, possibly adding a slot there. That follows the spec literally; decide whether Dismantle should skip deck origins. The label's deck name is also read outside the commit. [M1a Task 6]

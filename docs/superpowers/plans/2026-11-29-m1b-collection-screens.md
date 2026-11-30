@@ -51,7 +51,7 @@
 | 4 Card detail | 1, 2 | `features/card/` |
 | 5 Deck screen and Fill missing | 1, 2 | `features/deck/` |
 | 6 Search to card, needs attention | 1, 2 | `features/search/CardSearchScreen.kt`, `features/attention/` |
-| 7 Wiring | 3, 4, 5, 6 | `features/App.kt`, `features/Routes.kt` (`SearchRoute`), `app/AppModules.kt`, `androidApp` Koin test |
+| 7 Wiring | 3, 4, 5, 6 | `features/App.kt`, `app/AppModules.kt`, `androidApp` Koin test |
 | 8 UI tests | 3, 5 | `features/build.gradle.kts`, `gradle/libs.versions.toml`, `features/src/jvmTest/…/ui/` |
 
 Two of these dependencies aren't obvious:
@@ -119,21 +119,22 @@ shared/data/src/commonMain/
 shared/testing/src/commonMain/kotlin/dev/edulpn/cardscanner/testing/
     Fakes.kt                         + FakeCatalogStore.printings(ids)                      (Task 1)
 shared/features/src/commonMain/kotlin/dev/edulpn/cardscanner/features/
-    Routes.kt                        all M1b routes (Task 2); SearchRoute context (Task 7)
+    Routes.kt                        all M1b routes, SearchRoute with a context (Task 2)
     App.kt                           app shell, snackbar host, nav graph                   (Task 7)
     ui/MoveSheet.kt                  MoveTarget, moveTargets(), MoveSheet                   (Task 2)
-    ui/Dialogs.kt                    TextInputDialog, ConfirmDialog, FormatPicker, NewDeckDialog (Task 2)
-    ui/ScreenMessage.kt              ScreenMessage effect, CardImage                        (Task 2)
+    ui/Dialogs.kt                    TextInputDialog, ConfirmDialog, NewDeckDialog          (Task 2)
+    ui/ScreenMessage.kt              LocalSnackbars, ScreenMessage                          (Task 2)
+    ui/CollectionComponents.kt       CardImage, SectionHeader, ChoicePicker                 (Task 2)
     changes/UndoViewModel.kt, HistoryViewModel.kt, HistoryScreen.kt, ChangesDestinations.kt (Task 2)
     collection/ContainerViewModel.kt, ContainerScreen.kt, CollectionDestinations.kt         (Task 3)
     card/CardViewModel.kt, CardScreen.kt, CardDestinations.kt                               (Task 4)
     deck/DeckViewModel.kt, DeckScreen.kt, FillMissingViewModel.kt, FillMissingScreen.kt,
-         DeckWarningText.kt, DeckDestinations.kt                                            (Task 5)
+         DeckComponents.kt, DeckWarningText.kt, DeckDestinations.kt                         (Task 5)
     search/CardSearchScreen.kt       + onOpenCard, onBack                                   (Task 6)
     attention/NeedsAttentionViewModel.kt, NeedsAttentionScreen.kt, AttentionDestinations.kt (Task 6)
 shared/features/src/jvmTest/kotlin/dev/edulpn/cardscanner/features/
     changes/, collection/, card/, deck/, attention/   ViewModel tests                       (Tasks 2–6)
-    ui/MoveAndReturnUiTest.kt, ui/DeckFillAndDismantleUiTest.kt, ui/TestLifecycle.kt        (Task 8)
+    ui/MoveAndReturnUiTest.kt, ui/DeckFillAndDismantleUiTest.kt, ui/TestHost.kt        (Task 8)
 shared/app/src/commonMain/kotlin/dev/edulpn/cardscanner/app/AppModules.kt   + view models, lookups (Task 7)
 androidApp/src/test/kotlin/dev/edulpn/cardscanner/KoinModulesVerificationTest.kt  + extra types (Task 7)
 ```
@@ -1988,14 +1989,13 @@ class ContainerViewModel(
         watching = viewModelScope.launch {
             try {
                 ledger.current()
+                combine(ledger.state.filterNotNull(), selection, message) { collection, selected, note -> Triple(collection, selected, note) }
+                    .collectLatest { (collection, selected, note) -> _state.value = build(collection, selected, note) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _state.value = ViewState.Error(e)
-                return@launch
             }
-            combine(ledger.state.filterNotNull(), selection, message) { collection, selected, note -> Triple(collection, selected, note) }
-                .collectLatest { (collection, selected, note) -> _state.value = build(collection, selected, note) }
         }
     }
 
@@ -2196,7 +2196,7 @@ fun ContainerScreen(
         )
         ContainerDialog.REMOVE_SELECTED -> ConfirmDialog(
             title = "Remove ${cardCount(loaded?.selectedCopies?.size ?: 0)}?",
-            text = "They're removed from your collection. You can undo this.",
+            text = if ((loaded?.selectedCopies?.size ?: 0) == 1) "It's removed from your collection. You can undo this." else "They're removed from your collection. You can undo this.",
             confirmLabel = "Remove",
             onConfirm = {
                 dialog = null
@@ -2246,7 +2246,7 @@ private fun ContainerContent(
         if (state.needsAttention > 0) {
             item(key = "attention") {
                 ListItem(
-                    headlineContent = { Text("${cardCount(state.needsAttention)} need attention") },
+                    headlineContent = { Text(if (state.needsAttention == 1) "1 card needs attention" else "${state.needsAttention} cards need attention") },
                     supportingContent = { Text("Scryfall no longer lists their printing.") },
                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.errorContainer),
                     modifier = Modifier.clickable(onClick = onOpenNeedsAttention),
@@ -3005,7 +3005,7 @@ A deck's screen: its zones and entries, filled or missing, the format warnings, 
   - `data class FillOption(copy: Copy, location: Container, printing: Printing?)` with `inAnotherDeck`, `data class FillRow(slot: DeckSlot, name: String, options: List<FillOption>, chosen: CopyId?)`, `data class FillMissingState(deck: Container.Deck, rows: List<FillRow>, message: String? = null)` with `chosenCount`.
   - `class FillMissingViewModel(deckId: ContainerId, ledger: CollectionLedger, fillMissing: FillMissingSlots, lookup: CardLookup)` with `state`, `retry()`, `choose(slotId, copyId: CopyId?)`, `confirm(onDone: () -> Unit)`, `messageShown()`.
   - `@Composable DeckScreen(viewModel, onOpenCard: (OracleId) -> Unit, onAddCards: () -> Unit, onFillMissing: () -> Unit, onOpenHistory: () -> Unit, onBack: () -> Unit)`, `@Composable FillMissingScreen(viewModel, onDone: () -> Unit, onBack: () -> Unit)`, `fun describe(warning: DeckWarning): String`.
-  - Test tags: the deck menu's items are tagged `menu-fill-missing`, `menu-dismantle`, `menu-settings`, `menu-rename`, `menu-delete`, `menu-history`; the Fill button `fill`; dialog confirm buttons `confirm`.
+  - Test tags: the deck menu's button is tagged `deck-menu` and its items `menu-fill-missing`, `menu-dismantle`, `menu-settings`, `menu-rename`, `menu-delete`, `menu-history`; the Fill button `fill`; dialog confirm buttons `confirm`.
   - `fun NavGraphBuilder.deckDestinations(navController: NavController)`. Its `koinViewModel` calls pass `parametersOf(route.deckId)`.
 
 **Rules these encode:**
@@ -3440,7 +3440,7 @@ class DeckViewModel(
     }
 
     fun removeSelectedFromList() {
-        val entries = selection.value.toList()
+        val entries = (_state.value as? ViewState.Loaded)?.value?.selected.orEmpty().toList()
         if (entries.isEmpty()) return
         act {
             slots.remove(entries)
@@ -3497,14 +3497,13 @@ class DeckViewModel(
         watching = viewModelScope.launch {
             try {
                 ledger.current()
+                combine(ledger.state.filterNotNull(), selection, message) { collection, selected, note -> Triple(collection, selected, note) }
+                    .collectLatest { (collection, selected, note) -> _state.value = build(collection, selected, note) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _state.value = ViewState.Error(e)
-                return@launch
             }
-            combine(ledger.state.filterNotNull(), selection, message) { collection, selected, note -> Triple(collection, selected, note) }
-                .collectLatest { (collection, selected, note) -> _state.value = build(collection, selected, note) }
         }
     }
 
@@ -3649,7 +3648,7 @@ class FillMissingViewModel(
                             slot = suggestion.slot,
                             name = info.printingFor(suggestion.slot, filler = null)?.name ?: UNKNOWN_CARD,
                             options = (listOfNotNull(suggestion.best) + suggestion.inOtherDecks).map { copy ->
-                                FillOption(copy, collection.containers.getValue(copy.containerId), info.printingOf(copy))
+                                FillOption(copy, collection.containers[copy.containerId] ?: Container.Unsorted, info.printingOf(copy))
                             },
                             chosen = suggestion.best?.id,
                         )
@@ -4385,7 +4384,7 @@ class NeedsAttentionViewModel(
         val remaining = copies.map { it.oracleId }.distinct().associateWith { catalog.printingsOf(it) }
         val rows = copies.map { copy ->
             val printings = remaining[copy.oracleId].orEmpty()
-            AttentionRow(copy, printings.firstOrNull()?.name ?: UNKNOWN_CARD, collection.containers.getValue(copy.containerId), printings.size)
+            AttentionRow(copy, printings.firstOrNull()?.name ?: UNKNOWN_CARD, collection.containers[copy.containerId] ?: Container.Unsorted, printings.size)
         }
         return ViewState.Loaded(rows.sortedWith(compareBy({ it.name == UNKNOWN_CARD }, { it.name.lowercase() }, { it.copy.id.value })))
     }
@@ -4866,7 +4865,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.waitUntilDoesNotExist
+import androidx.compose.ui.test.waitUntilExactlyOneExists
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent.ContainerCreated
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent.CopyAdded
 import dev.edulpn.cardscanner.domain.collection.ContainerId
@@ -4954,7 +4955,9 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.waitUntilAtLeastOneExists
+import androidx.compose.ui.test.waitUntilExactlyOneExists
 import dev.edulpn.cardscanner.domain.catalog.Finish
 import dev.edulpn.cardscanner.domain.collection.AddCopies
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent.ContainerCreated

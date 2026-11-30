@@ -1,5 +1,6 @@
 package dev.edulpn.cardscanner.features.search
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import dev.edulpn.cardscanner.domain.catalog.CardSearchResult
+import dev.edulpn.cardscanner.domain.catalog.OracleId
 import dev.edulpn.cardscanner.features.catalog.CatalogBanner
 import dev.edulpn.cardscanner.features.catalog.CatalogStatus
 import dev.edulpn.cardscanner.features.ui.CenteredMessage
@@ -37,7 +39,13 @@ private const val CARD_ASPECT_RATIO = 63f / 88f
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CardSearchScreen(viewModel: CardSearchViewModel, catalogStatus: CatalogStatus, onOpenSettings: () -> Unit) {
+fun CardSearchScreen(
+    viewModel: CardSearchViewModel,
+    catalogStatus: CatalogStatus,
+    onOpenSettings: () -> Unit,
+    onOpenCard: (OracleId) -> Unit = {},
+    onBack: (() -> Unit)? = null,
+) {
     val query by viewModel.query.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
 
@@ -45,6 +53,7 @@ fun CardSearchScreen(viewModel: CardSearchViewModel, catalogStatus: CatalogStatu
         topBar = {
             TopAppBar(
                 title = { Text("Card search") },
+                navigationIcon = { if (onBack != null) TextButton(onClick = onBack) { Text("Back") } },
                 actions = { TextButton(onClick = onOpenSettings) { Text("Settings") } },
             )
         },
@@ -64,24 +73,24 @@ fun CardSearchScreen(viewModel: CardSearchViewModel, catalogStatus: CatalogStatu
                     if (query.isBlank()) "Type at least two letters of a card name." else "No cards match \"$query\".",
                 )
                 is ViewState.Error -> ErrorMessage(current.error, onRetry = viewModel::retry)
-                is ViewState.Loaded -> SearchResults(current.value)
+                is ViewState.Loaded -> SearchResults(current.value, onOpenCard)
             }
         }
     }
 }
 
 @Composable
-private fun SearchResults(results: List<CardSearchResult>) {
+private fun SearchResults(results: List<CardSearchResult>, onOpenCard: (OracleId) -> Unit) {
     LazyColumn(Modifier.fillMaxSize()) {
-        items(results, key = { it.oracleId.value }) { SearchResultRow(it) }
+        items(results, key = { it.oracleId.value }) { SearchResultRow(it, onOpenCard) }
     }
 }
 
 @Composable
-private fun SearchResultRow(result: CardSearchResult) {
+private fun SearchResultRow(result: CardSearchResult, onOpenCard: (OracleId) -> Unit) {
     val printing = result.printing
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().clickable { onOpenCard(result.oracleId) }.padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Full card image, uncropped and undistorted (spec §7.9).

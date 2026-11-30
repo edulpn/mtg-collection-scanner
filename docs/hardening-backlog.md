@@ -39,7 +39,6 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Deleting a folder leaves dangling origins elsewhere.** Copies outside the folder whose origin is the deleted folder keep that origin, so Return sends them to Unsorted rather than the folder's parent. Decide whether delete should repoint those origins. [M1a Task 7]
 - **`CheckDeck` undercounts without a catalog.** Entries the catalog doesn't know are skipped, so with no catalog installed the deck size is low. Show this in the M1b deck check UI. [M1a Task 7]
 
-- **A merge whose target never reaches the catalog stalls migrations forever.** If the new printing is one the catalog filters out, `waitingForCatalog` stays true, the checkpoint never moves, and every run re-reads up to 200 pages. Add a per-migration retry limit or skip. Fix before M1b schedules migrations. [M1a Task 10]
 - **`printing.finishes.first()` throws on a printing with no finishes** (`ScryfallMigrations.kt`). Scryfall always lists finishes today. [M1a Task 10]
 
 - **Collection screens rebuild everything on each selection toggle.** `ContainerViewModel` and `DeckViewModel` rerun `build()` (catalog lookups, `needsAttention()` on the home, `checkDeck` with one query per entry on decks) for every toggle and message. Do the heavy part in `ledger.state.mapLatest { … }` and combine its result with selection and message. [M1b plan review]

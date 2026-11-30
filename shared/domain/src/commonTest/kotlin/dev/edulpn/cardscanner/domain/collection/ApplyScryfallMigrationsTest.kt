@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalTime::class)
+
 package dev.edulpn.cardscanner.domain.collection
 
 import dev.edulpn.cardscanner.domain.catalog.CardName
@@ -12,6 +14,7 @@ import dev.edulpn.cardscanner.testing.FakeMigrationCheckpoint
 import dev.edulpn.cardscanner.testing.FakeMigrationSource
 import dev.edulpn.cardscanner.testing.InMemoryCollectionStore
 import dev.edulpn.cardscanner.testing.SequentialIds
+import dev.edulpn.cardscanner.testing.aCatalogMeta
 import dev.edulpn.cardscanner.testing.aCopy
 import dev.edulpn.cardscanner.testing.aDeck
 import dev.edulpn.cardscanner.testing.aPrinting
@@ -19,6 +22,8 @@ import dev.edulpn.cardscanner.testing.aSlot
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
 
 class ApplyScryfallMigrationsTest {
     private val ledger = CollectionLedger(InMemoryCollectionStore(), FakeClock(), SequentialIds("batch"))
@@ -36,8 +41,8 @@ class ApplyScryfallMigrationsTest {
     private val apply = ApplyScryfallMigrations(ledger, source, checkpoint, catalog)
     private val deck = aDeck(1)
 
-    private fun merge(id: String, from: Int, to: Int) =
-        CardMigration(id, CardMigration.Strategy.MERGE, aPrinting(from).id, aPrinting(to).id)
+    private fun merge(id: String, from: Int, to: Int, performedAt: String? = null) =
+        CardMigration(id, CardMigration.Strategy.MERGE, aPrinting(from).id, aPrinting(to).id, performedAt?.let(Instant::parse))
 
     @Test
     fun mergedCopiesAndSlotsMoveToTheNewPrintingInOneBatch() = runTest {
@@ -143,5 +148,74 @@ class ApplyScryfallMigrationsTest {
 
         assertEquals(arrived.id, ledger.current().copies.getValue(CopyId("copy-1")).printingId)
         assertEquals("m1", checkpoint.lastId)
+    }
+
+    @Test
+    fun aMergeIsStillWaitedForWhileTheCatalogIsLessThanThreeDaysNewer() = runTest {
+        ledger.commit("seed") { listOf(CopyAdded(aCopy(1, printing = old, finish = Finish.FOIL))) }
+        catalog.meta = aCatalogMeta(bulkUpdatedAt = "2026-11-14T23:59:59Z")
+        source.migrations = listOf(merge("m1", from = 1, to = 99, performedAt = "2026-11-12T00:00:00Z"))
+
+        apply()
+
+        assertEquals(null, checkpoint.lastId)
+        assertEquals(old.id, ledger.current().copies.getValue(CopyId("copy-1")).printingId)
+    }
+
+    @Test
+    fun aMergeWhoseTargetNeverReachesTheCatalogStopsBeingWaitedFor() = runTest {
+        ledger.commit("seed") { listOf(CopyAdded(aCopy(1, printing = old, finish = Finish.FOIL))) }
+        catalog.meta = aCatalogMeta(bulkUpdatedAt = "2026-11-15T00:00:00Z")
+        source.migrations = listOf(merge("m1", from = 1, to = 99, performedAt = "2026-11-12T00:00:00Z"))
+
+        val result = apply()
+
+        assertEquals("m1", checkpoint.lastId)
+        assertEquals(old.id, ledger.current().copies.getValue(CopyId("copy-1")).printingId)
+        assertEquals(ApplyScryfallMigrations.Result(0, 0, emptyList()), result)
+        assertEquals(listOf("seed"), ledger.history().map { it.label })
+    }
+
+    @Test
+    fun anAbandonedMergeDoesNotHoldBackTheOnesThatApply() = runTest {
+        ledger.commit("seed") {
+            listOf(CopyAdded(aCopy(1, printing = old, finish = Finish.FOIL)), CopyAdded(aCopy(2, printing = chainStart)))
+        }
+        catalog.meta = aCatalogMeta(bulkUpdatedAt = "2026-11-20T10:00:00Z")
+        source.migrations = listOf(
+            merge("m1", from = 5, to = 99, performedAt = "2026-11-12T00:00:00Z"),
+            merge("m2", from = 1, to = 2, performedAt = "2026-11-19T00:00:00Z"),
+        )
+
+        apply()
+
+        assertEquals("m2", checkpoint.lastId)
+        assertEquals(merged.id, ledger.current().copies.getValue(CopyId("copy-1")).printingId)
+        assertEquals(chainStart.id, ledger.current().copies.getValue(CopyId("copy-2")).printingId)
+    }
+
+    @Test
+    fun aMergeWithNoDateIsNotWaitedForOnceACatalogIsInstalled() = runTest {
+        ledger.commit("seed") { listOf(CopyAdded(aCopy(1, printing = old, finish = Finish.FOIL))) }
+        catalog.meta = aCatalogMeta()
+        source.migrations = listOf(merge("m1", from = 1, to = 99))
+
+        apply()
+
+        assertEquals("m1", checkpoint.lastId)
+    }
+
+    @Test
+    fun theNewestMergeIntoAPrintingDecidesHowLongToWait() = runTest {
+        ledger.commit("seed") { listOf(CopyAdded(aCopy(1, printing = old, finish = Finish.FOIL))) }
+        catalog.meta = aCatalogMeta(bulkUpdatedAt = "2026-11-16T00:00:00Z")
+        source.migrations = listOf(
+            merge("m1", from = 1, to = 99, performedAt = "2026-11-10T00:00:00Z"),
+            merge("m2", from = 7, to = 99, performedAt = "2026-11-15T00:00:00Z"),
+        )
+
+        apply()
+
+        assertEquals(null, checkpoint.lastId)
     }
 }

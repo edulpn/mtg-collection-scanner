@@ -97,6 +97,8 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **`groupByCard`'s tie-break by printing id and `printings(ids)` de-duplicating ids are untested.** [M1b Task 1]
 - **`FakeCatalogStore.printings` scans `ids` linearly.** Convert to a set first; only tests are affected. [M1b Task 1]
 - **Nothing tests that `committed` stays silent when `store.commit` fails, or still emits when the caller is cancelled.** [M1b Task 2]
+- **`NeedsAttentionViewModel`'s Error and `retry()` path is untested** (e.g. `printingsOf` throwing). [M1b Task 6]
+- **Nothing tests the attention row text switching between "pick another printing" and "no printing left; you can remove it".** [M1b Task 6]
 
 ## Spec and code alignment
 

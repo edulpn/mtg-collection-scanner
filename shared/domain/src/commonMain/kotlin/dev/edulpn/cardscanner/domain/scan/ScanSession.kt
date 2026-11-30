@@ -228,10 +228,31 @@ class ScanSession internal constructor(
         }
     }
 
-    /** The item as committed. A copy that "Already logged" found may be another printing than the one scanned: the tray shows the copy. */
+    /**
+     * The item as committed. A copy that "Already logged" found may be another printing than the one scanned: the tray
+     * shows the copy. The commit is already saved by now, so nothing here may fail the item: what can't be read falls
+     * back to what the item already has.
+     */
     private suspend fun TrayItem.showing(copyId: CopyId, containerId: ContainerId, status: TrayStatus): TrayItem {
-        val copy = ledger.current().copies.getValue(copyId)
-        val shown = if (copy.printingId == printing?.id) printing else catalog.printing(copy.printingId) ?: printing
+        val copy = try {
+            ledger.current().copies[copyId]
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (copy == null) return copy(status = status, copyId = copyId, containerId = containerId)
+        val shown = if (copy.printingId == printing?.id) {
+            printing
+        } else {
+            try {
+                catalog.printing(copy.printingId) ?: printing
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                printing
+            }
+        }
         return copy(status = status, copyId = copyId, containerId = containerId, printing = shown, finish = copy.finish, language = copy.language)
     }
 

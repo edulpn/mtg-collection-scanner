@@ -1,8 +1,10 @@
 package dev.edulpn.cardscanner.domain.scan
 
+import dev.edulpn.cardscanner.domain.catalog.CatalogStore
 import dev.edulpn.cardscanner.domain.catalog.Finish
 import dev.edulpn.cardscanner.domain.catalog.Language
 import dev.edulpn.cardscanner.domain.catalog.Printing
+import dev.edulpn.cardscanner.domain.catalog.PrintingId
 import dev.edulpn.cardscanner.domain.collection.CollectionError
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent.ContainerCreated
@@ -389,6 +391,29 @@ class ScanSessionTest {
         assertEquals(listOf(corrected.id), session.state.value.items.map { it.id })
         assertEquals(TrayStatus.ADDED, now.status)
         assertEquals(bolt.id, copies().values.single().printingId)
+    }
+
+    @Test
+    fun aFailedLookupAfterTheCommitStillShowsTheCardAsCommitted() = runTest {
+        seed(ContainerCreated(binder), ContainerCreated(deck), CopyAdded(aCopy(1, printing = solOld, containerId = binder.id)))
+        val failingCatalog = object : CatalogStore by catalog {
+            override suspend fun printing(id: PrintingId): Printing? = throw IllegalStateException("database is locked")
+        }
+        val session = StartScanSession(ledger, failingCatalog, CommitScan(ledger, clock, ids), EditCopy(ledger), SequentialIds("item"))(deck.id, ScanIntent.ALREADY_LOGGED)
+
+        val item = session.add(sure(sol))
+
+        assertEquals(TrayStatus.MOVED, item.status)
+        assertEquals(CopyId("copy-1"), item.copyId)
+        assertEquals(1, item.batchIds.size)
+        assertNull(item.error)
+        assertEquals(1, copies().size)
+        assertEquals(deck.id, copies().getValue(CopyId("copy-1")).containerId)
+
+        session.undo(item.id)
+
+        assertEquals(binder.id, copies().getValue(CopyId("copy-1")).containerId)
+        assertTrue(session.state.value.items.isEmpty())
     }
 
     @Test

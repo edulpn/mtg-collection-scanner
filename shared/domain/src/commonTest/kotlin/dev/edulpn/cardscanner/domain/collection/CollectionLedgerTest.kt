@@ -147,4 +147,79 @@ class CollectionLedgerTest {
         assertEquals("Redo: Add Sol Ring", redo.label)
         assertEquals("Undo: Add Sol Ring", ledger.undo(redo.id).label)
     }
+
+    @Test
+    fun aCollectionThatCannotBeLoadedIsUnreadableAndNothingIsPublished() = runTest {
+        store.failLoad = IllegalStateException("Unknown container kind: BOX")
+
+        val error = assertFailsWith<CollectionError.Unreadable> { ledger.current() }
+
+        assertEquals("The collection couldn't be opened: Unknown container kind: BOX", error.message)
+        assertNull(ledger.state.value)
+        assertFailsWith<CollectionError.Unreadable> { ledger.commit("Add") { listOf(CopyAdded(sol)) } }
+    }
+
+    @Test
+    fun aStoredCollectionThatBreaksTheRulesIsUnreadable() = runTest {
+        val stray = aCopy(2, containerId = binder.id) // its folder doesn't exist
+        val broken = CollectionLedger(
+            InMemoryCollectionStore(CollectionState.EMPTY.copy(copies = mapOf(stray.id to stray))),
+            clock,
+            SequentialIds("batch"),
+        )
+
+        val error = assertFailsWith<CollectionError.Unreadable> { broken.current() }
+
+        assertEquals("The collection couldn't be opened: Card copy-2 is in a container that doesn't exist.", error.message)
+    }
+
+    @Test
+    fun reloadAfterPublishesWhatTheStoreHoldsNow() = runTest {
+        ledger.commit("Add Sol Ring") { listOf(CopyAdded(sol)) }
+        val restored = CollectionState.EMPTY.applyAll(listOf(ContainerCreated(binder)))
+
+        val published = ledger.reloadAfter { store.replaceWith(restored) }
+
+        assertEquals(restored, published)
+        assertEquals(restored, ledger.state.value)
+        assertEquals(restored, ledger.current())
+        assertEquals(emptyList(), ledger.history())
+    }
+
+    @Test
+    fun reloadAfterWorksWhenTheCollectionCouldNotBeLoaded() = runTest {
+        store.failLoad = IllegalStateException("Unknown container kind: BOX")
+        assertFailsWith<CollectionError.Unreadable> { ledger.current() }
+
+        ledger.reloadAfter { store.replaceWith(CollectionState.EMPTY) }
+
+        assertEquals(CollectionState.EMPTY, ledger.current())
+    }
+
+    @Test
+    fun aReplacementThatChangedNothingLeavesThePublishedStateAlone() = runTest {
+        ledger.commit("Add Sol Ring") { listOf(CopyAdded(sol)) }
+        val before = ledger.current()
+
+        assertFailsWith<IllegalStateException> { ledger.reloadAfter { error("the backup vanished") } }
+
+        assertEquals(before, ledger.state.value)
+    }
+
+    @Test
+    fun aReplacementThatFailsAfterItsDataIsInPlaceStillPublishesWhatTheStoreHolds() = runTest {
+        ledger.commit("Add Sol Ring") { listOf(CopyAdded(sol)) }
+        val restored = CollectionState.EMPTY.applyAll(listOf(ContainerCreated(binder)))
+
+        assertFailsWith<IllegalStateException> {
+            ledger.reloadAfter {
+                store.replaceWith(restored)
+                error("couldn't delete the extracted file")
+            }
+        }
+
+        assertEquals(restored, ledger.state.value)
+        ledger.commit("Add after") { listOf(CopyAdded(sol)) } // later changes build on what is really stored
+        assertEquals(store.state, ledger.state.value)
+    }
 }

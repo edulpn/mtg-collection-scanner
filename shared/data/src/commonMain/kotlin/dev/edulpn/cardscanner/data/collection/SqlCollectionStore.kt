@@ -6,6 +6,7 @@ import dev.edulpn.cardscanner.data.collection.db.CollectionDatabase
 import dev.edulpn.cardscanner.domain.collection.Batch
 import dev.edulpn.cardscanner.domain.collection.BatchId
 import dev.edulpn.cardscanner.domain.collection.BatchSummary
+import dev.edulpn.cardscanner.domain.collection.CollectionError
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent
 import dev.edulpn.cardscanner.domain.collection.CollectionState
 import dev.edulpn.cardscanner.domain.collection.CollectionStore
@@ -64,11 +65,23 @@ class SqlCollectionStore(
                 id = BatchId(row.id),
                 label = row.label,
                 createdAt = Instant.parse(row.created_at),
-                events = queries.eventsOf(row.id).executeAsList().map(::decodeEvent),
+                events = queries.eventsOf(row.id).executeAsList().map(::decodeStored),
                 undoesBatchId = row.undoes_id?.let(::BatchId),
                 undoneByBatchId = row.undone_by_id?.let(::BatchId),
             )
         }
+    }
+
+    /**
+     * A log restored from a backup can hold events a newer version of the app wrote (spec §9). They can't be read
+     * here, so the batch can't be undone here; the current-state tables don't depend on them.
+     */
+    private fun decodeStored(payload: String): CollectionEvent = try {
+        decodeEvent(payload)
+    } catch (_: IllegalArgumentException) { // unknown event type or enum value (SerializationException is one)
+        throw CollectionError.InvalidOperation(NEWER_VERSION_CHANGE)
+    } catch (_: IllegalStateException) {
+        throw CollectionError.InvalidOperation(NEWER_VERSION_CHANGE)
     }
 
     private fun write(event: CollectionEvent) {
@@ -86,5 +99,10 @@ class SqlCollectionStore(
             is CollectionEvent.ContainerEdited -> queries.replaceContainer(event.after.toRow())
             is CollectionEvent.ContainerDeleted -> queries.deleteContainer(event.container.id.value)
         }
+    }
+
+    private companion object {
+        const val NEWER_VERSION_CHANGE =
+            "This change was recorded by a newer version of the app, so this version can't undo it. Update the app to undo it."
     }
 }

@@ -25,7 +25,20 @@ class InMemoryCollectionStore(initial: CollectionState = CollectionState.EMPTY) 
      */
     var afterSave: CompletableDeferred<Unit>? = null
 
-    override suspend fun load(): CollectionState = state
+    /** While set, [load] throws it, like a store whose rows can't be read. [replaceWith] clears it. */
+    var failLoad: Exception? = null
+
+    override suspend fun load(): CollectionState {
+        failLoad?.let { throw it }
+        return state
+    }
+
+    /** Swaps everything stored for [newState] with an empty log, like a restore does. */
+    fun replaceWith(newState: CollectionState) {
+        state = newState
+        batches.clear()
+        failLoad = null
+    }
 
     override suspend fun commit(batch: Batch) {
         failNextCommit?.let {

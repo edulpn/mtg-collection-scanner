@@ -4,6 +4,7 @@ import dev.edulpn.cardscanner.domain.catalog.Currency
 import dev.edulpn.cardscanner.domain.catalog.Money
 import dev.edulpn.cardscanner.domain.collection.Batch
 import dev.edulpn.cardscanner.domain.collection.BatchId
+import dev.edulpn.cardscanner.domain.collection.CollectionError
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent.ContainerCreated
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent.ContainerDeleted
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent.ContainerEdited
@@ -35,6 +36,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class SqlCollectionStoreTest {
@@ -126,5 +128,24 @@ class SqlCollectionStoreTest {
         assertFails { store.commit(broken) }
         assertEquals(CollectionState.EMPTY, reopened().load())
         assertEquals(emptyList(), reopened().history(limit = 10))
+    }
+
+    @Test
+    fun aChangeFromANewerVersionIsListedButCannotBeUndone() = runTest {
+        ledger.commit("Add") { listOf(CopyAdded(looseSol)) }
+        val queries = database.collectionQueries
+        queries.insertBatch("batch-from-the-future", "Teleport a card", "2027-01-01T00:00:00Z", null)
+        queries.insertEvent("batch-from-the-future", 0, """{"type":"copy_teleported","copyId":"copy-1"}""")
+        queries.insertBatch("batch-with-a-new-finish", "Add a card", "2027-01-02T00:00:00Z", null)
+        queries.insertEvent("batch-with-a-new-finish", 0, encodeEvent(CopyAdded(looseSol)).replace("NONFOIL", "HOLOGRAPHIC"))
+
+        assertEquals(listOf("Add a card", "Teleport a card", "Add"), store.history(10).map { it.label })
+        val error = assertFailsWith<CollectionError.InvalidOperation> { ledger.undo(BatchId("batch-from-the-future")) }
+        assertEquals(
+            "This change was recorded by a newer version of the app, so this version can't undo it. Update the app to undo it.",
+            error.message,
+        )
+        assertFailsWith<CollectionError.InvalidOperation> { store.batch(BatchId("batch-with-a-new-finish")) }
+        assertEquals(1, ledger.current().copies.size)
     }
 }

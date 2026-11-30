@@ -7,7 +7,6 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **Stale search cache after a schema-mismatch reset.** `CatalogDatabaseHolder` deletes the current catalog when its `schema_version` is missing or wrong, but doesn't bump `version`. `DefaultCardSearchRepository` keys its matcher cache on `version`, so it can keep serving names from the deleted catalog until the next swap. Fix: bump `version` on that reset too, and add a test. [Task 7 review]
 - **Candidate sidecar cleanup assumes a clean close.** `swapIn` deletes the candidate's `-wal`/`-shm`/`-journal` files before the atomic move. That's safe only if the builder closed the driver cleanly, which checkpoints the WAL. Consider an explicit `PRAGMA wal_checkpoint(TRUNCATE)` or `journal_mode=DELETE` on the candidate, plus a test. [Task 7 review]
 
-- **Search query cleared when a sync finishes.** On the emulator, typing a query during **Sync now** worked. When the new catalog swapped in, the search screen came back empty ("Type at least two letters…"). The catalog gate probably recreates its content when the status changes. Keep the query, for example by hoisting `CardSearchViewModel` above the gate or keying the content so it isn't rebuilt. [M0 emulator check]
 
 - **Art Series over-fetch is a heuristic.** Search fetches `limit * 2` matches and sorts Art Series last. If more than `limit` Art Series matches outscore every real card, real cards can still drop out of the results. Fix properly by letting the matcher skip or penalise Art Series oracle IDs, so the limit counts real cards only. [PR #1 review]
 
@@ -64,12 +63,10 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **A deck's selection keeps ids of entries that vanished.** `DeckViewModel` prunes selection only in the shown state, so an entry removed and brought back by an undo reappears selected. Prune the `selection` flow itself (same fix as the folder screen's). [M1b Task 5]
 - **Deck and Fill missing show raw exception messages** for failures that aren't a `CollectionError`. Show a plain "couldn't save" message with what to do. [M1b Task 5]
 - **A failing `checkDeck` hides the deck's warnings silently.** `DeckViewModel` swallows the failure. Say that the deck couldn't be checked. [M1b Task 5]
-- **Deck warnings say "1 cards".** `DeckWarningText` builds counts by hand; use `cardCount`. [M1b Task 5]
 - **Moving a selection of only missing entries opens "Move 0 cards to…".** The "nothing to move" message appears only after a target is picked. Check before opening the sheet. Deck actions also read the selection from `_state`, which lags `toggle`. [M1b Task 5]
 - **Deleting a deck can briefly show "This deck no longer exists."** before `onDeleted` pops the screen, and `DeckScreen`'s `Empty` branch is never emitted. [M1b Task 5]
 - **Fill missing keeps stale rows after a failed fill,** and `retry()` can run while a load is in flight. Reload on failure and guard `retry()`. [M1b Task 5]
 - **`ChoiceRow`'s `RadioButton` has its own click inside a `selectable` row** (`DeckComponents.kt`), so screen readers see two targets. Use `onClick = null` with `Role.RadioButton` on the row. [M1b Task 5]
-- **A catalog sync resets navigation to the collection home.** `CatalogGate` calls `content(status)` from two `when` branches, so going Ready → Installing → Ready (Sync now, or a background update) disposes the nav host and its back stack, twice per sync. This is the cause of "Search query cleared when a sync finishes" above, and M1b's deeper screens make it worse. Call `content(status)` from one place in the gate. [M1b Task 7]
 - **A double tap on Back can pop the start destination** and leave a blank screen. Guard each `onBack` with `navController.previousBackStackEntry != null`. [M1b Task 7]
 - **A change committed while the Undo snackbar shows replaces it,** so the earlier change's Undo is only in History. After a rotation the retained snackbar shows again for its full duration. [M1b Task 7]
 - **Screen messages and the Undo snackbar share one host** and queue behind each other for up to 4 seconds. [M1b Task 7]

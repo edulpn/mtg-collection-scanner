@@ -10,8 +10,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * One pass over Scryfall's data (spec §7.3): refresh the catalog when it is due, then apply Scryfall's card migrations
- * to the collection (step 5). The app runs it on launch and from "Sync now"; the scheduler runs [inBackground].
+ * One pass over Scryfall's data (spec §7.3): refresh the catalog when it is due, apply Scryfall's card migrations to
+ * the collection (step 5), then fetch the localized printings that are still pending (spec §5.7). The app runs it on
+ * launch and from "Sync now"; the scheduler runs [inBackground].
  *
  * Runs never overlap: a second caller waits for the first, then checks freshness again and usually finds nothing left
  * to do. Without that, the app and the scheduler could both build `catalog_next.db` at once.
@@ -20,6 +21,7 @@ class SyncCardData(
     private val refresh: RefreshCatalog,
     private val migrations: ApplyScryfallMigrations,
     private val catalog: CatalogStore,
+    private val localized: ResolveLocalizedPrintings,
 ) {
     sealed interface MigrationOutcome {
         data class Applied(val result: ApplyScryfallMigrations.Result) : MigrationOutcome
@@ -31,7 +33,17 @@ class SyncCardData(
         data class Failed(val error: Exception) : MigrationOutcome
     }
 
-    data class Result(val catalog: RefreshOutcome, val migrations: MigrationOutcome)
+    sealed interface LocalizedOutcome {
+        data class Resolved(val result: ResolveLocalizedPrintings.Result) : LocalizedOutcome
+
+        /** There is no catalog to look printings up in, or the device is offline. */
+        data object Skipped : LocalizedOutcome
+
+        /** Scryfall couldn't be read or the collection couldn't be opened. What was fetched before that is kept. */
+        data class Failed(val error: Exception) : LocalizedOutcome
+    }
+
+    data class Result(val catalog: RefreshOutcome, val migrations: MigrationOutcome, val localized: LocalizedOutcome)
 
     private val mutex = Mutex()
 
@@ -47,7 +59,8 @@ class SyncCardData(
     ): Result = mutex.withLock {
         val outcome = refresh(force, allowMetered, onProgress)
         onCatalog(outcome)
-        Result(outcome, migrate(outcome))
+        // After the migrations: a copy they moved to another printing is looked up under its new one.
+        Result(outcome, migrate(outcome), localize(outcome))
     }
 
     /**
@@ -57,7 +70,9 @@ class SyncCardData(
     suspend fun inBackground(): Boolean {
         if (catalog.meta() == null) return true
         val result = invoke()
-        return result.catalog !is RefreshOutcome.Failed && result.migrations !is MigrationOutcome.Failed
+        return result.catalog !is RefreshOutcome.Failed &&
+            result.migrations !is MigrationOutcome.Failed &&
+            result.localized !is LocalizedOutcome.Failed
     }
 
     private suspend fun migrate(outcome: RefreshOutcome): MigrationOutcome {
@@ -68,6 +83,17 @@ class SyncCardData(
             throw e
         } catch (e: Exception) {
             MigrationOutcome.Failed(e)
+        }
+    }
+
+    private suspend fun localize(outcome: RefreshOutcome): LocalizedOutcome {
+        if (outcome is RefreshOutcome.Offline || catalog.meta() == null) return LocalizedOutcome.Skipped
+        return try {
+            LocalizedOutcome.Resolved(localized())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LocalizedOutcome.Failed(e)
         }
     }
 }

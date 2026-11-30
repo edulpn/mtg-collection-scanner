@@ -9,6 +9,9 @@ import dev.edulpn.cardscanner.domain.catalog.CatalogInstaller
 import dev.edulpn.cardscanner.domain.catalog.CatalogMeta
 import dev.edulpn.cardscanner.domain.catalog.FreshnessManifest
 import dev.edulpn.cardscanner.domain.catalog.InstallProgress
+import dev.edulpn.cardscanner.domain.catalog.Language
+import dev.edulpn.cardscanner.domain.catalog.LocalizedPrinting
+import dev.edulpn.cardscanner.domain.catalog.PrintingId
 import dev.edulpn.cardscanner.domain.catalog.Recommendation
 import dev.edulpn.cardscanner.domain.catalog.RefreshCatalog
 import dev.edulpn.cardscanner.domain.catalog.RefreshOutcome
@@ -18,19 +21,23 @@ import dev.edulpn.cardscanner.domain.collection.CardMigrationSource
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent.CopyAdded
 import dev.edulpn.cardscanner.domain.collection.CollectionLedger
 import dev.edulpn.cardscanner.domain.collection.CopyId
+import dev.edulpn.cardscanner.domain.sync.SyncCardData.LocalizedOutcome
 import dev.edulpn.cardscanner.domain.sync.SyncCardData.MigrationOutcome
 import dev.edulpn.cardscanner.testing.FakeCatalogInstaller
 import dev.edulpn.cardscanner.testing.FakeCatalogStore
 import dev.edulpn.cardscanner.testing.FakeClock
 import dev.edulpn.cardscanner.testing.FakeFreshnessSource
+import dev.edulpn.cardscanner.testing.FakeLocalizedPrintingSource
 import dev.edulpn.cardscanner.testing.FakeMigrationCheckpoint
 import dev.edulpn.cardscanner.testing.FakeMigrationSource
 import dev.edulpn.cardscanner.testing.FakeNetworkStatus
 import dev.edulpn.cardscanner.testing.InMemoryCollectionStore
+import dev.edulpn.cardscanner.testing.InMemoryLocalizedPrintingStore
 import dev.edulpn.cardscanner.testing.SequentialIds
 import dev.edulpn.cardscanner.testing.aCatalogMeta
 import dev.edulpn.cardscanner.testing.aCopy
 import dev.edulpn.cardscanner.testing.aPrinting
+import dev.edulpn.cardscanner.testing.testUuid
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -67,10 +74,16 @@ class SyncCardDataTest {
         override suspend fun migrationsAfter(lastAppliedId: String?): List<CardMigration> = throw IllegalStateException("Scryfall is down")
     }
 
+    private val localizedStore = InMemoryLocalizedPrintingStore()
+    private val localizedSource = FakeLocalizedPrintingSource(
+        mapOf("tst/2/de" to LocalizedPrinting.Details(PrintingId(testUuid(9_001)), "Sonnenring", null, null)),
+    )
+
     private fun sync(installer: CatalogInstaller = this.installer, source: CardMigrationSource = this.source) = SyncCardData(
         RefreshCatalog(store, freshness, installer, FakeNetworkStatus(), CatalogFreshnessPolicy(7.days, 7.days)),
         ApplyScryfallMigrations(ledger, source, checkpoint, store),
         store,
+        ResolveLocalizedPrintings(ledger, store, localizedStore, localizedSource, FakeClock()),
     )
 
     @Test
@@ -107,6 +120,44 @@ class SyncCardDataTest {
 
         assertIs<RefreshOutcome.UpToDate>(result.catalog)
         assertEquals("Scryfall is down", assertIs<MigrationOutcome.Failed>(result.migrations).error.message)
+    }
+
+    @Test
+    fun localizedPrintingsAreFetchedAfterTheMigrationsUnderTheNewPrinting() = runTest {
+        // A German copy of the old printing: the migration moves it to the merged one first.
+        ledger.commit("seed") { listOf(CopyAdded(aCopy(1, printing = old).copy(language = Language("de")))) }
+
+        val result = sync().invoke()
+
+        assertEquals(LocalizedOutcome.Resolved(ResolveLocalizedPrintings.Result(fetched = 1, unavailable = 0, remaining = 0)), result.localized)
+        assertEquals(listOf("tst/2/de"), localizedSource.requests)
+        assertEquals("Sonnenring", localizedStore.all().single().details?.name)
+    }
+
+    @Test
+    fun localizedPrintingsAreSkippedOfflineAndWithoutACatalog() = runTest {
+        ledger.commit("seed") { listOf(CopyAdded(aCopy(2, printing = merged).copy(language = Language("de")))) }
+        freshness.manifest = null
+
+        assertEquals(LocalizedOutcome.Skipped, sync().invoke().localized)
+
+        store.meta = installed
+        assertEquals(LocalizedOutcome.Skipped, sync().invoke().localized)
+        assertEquals(emptyList(), localizedSource.requests)
+    }
+
+    @Test
+    fun aLocalizedFailureLeavesTheOtherOutcomesStandingAndAsksForARetry() = runTest {
+        store.meta = installed
+        ledger.commit("seed") { listOf(CopyAdded(aCopy(2, printing = merged).copy(language = Language("de")))) }
+        localizedSource.failOn = "tst/2/de" to IllegalStateException("Scryfall is down")
+
+        val result = sync().invoke()
+
+        assertIs<RefreshOutcome.UpToDate>(result.catalog)
+        assertIs<MigrationOutcome.Applied>(result.migrations)
+        assertEquals("Scryfall is down", assertIs<LocalizedOutcome.Failed>(result.localized).error.message)
+        assertFalse(sync().inBackground())
     }
 
     @Test

@@ -1,0 +1,144 @@
+package dev.edulpn.cardscanner.recognition.clues
+
+import dev.edulpn.cardscanner.domain.catalog.CollectorNumber
+import dev.edulpn.cardscanner.domain.catalog.Language
+import dev.edulpn.cardscanner.domain.catalog.Rarity
+import dev.edulpn.cardscanner.domain.catalog.SetCode
+
+/**
+ * What the collector line at a card's bottom left says (spec §5.5). Modern frames only; any part can be missing
+ * when it couldn't be read. At least one of [setCode], [collectorNumber] and [language] is set.
+ */
+data class CollectorClue(
+    val setCode: SetCode?,
+    val collectorNumber: CollectorNumber?,
+    val language: Language?,
+    val rarity: Rarity?,
+    /** How sure the text reader was of the text this came from, 0.0 to 1.0. */
+    val confidence: Double,
+)
+
+/**
+ * Reads a collector line out of recognized text. Both layouts are understood:
+ *
+ * ```
+ * 100/269 R                 C 0100
+ * M15 • EN  Chase Stone     MOM • EN  Campbell White
+ * ```
+ *
+ * The set code is checked against [knownSetCodes] (the installed catalog's), which is also what lets a misread such
+ * as `M0M` be put right. Build a new parser after a catalog swap.
+ */
+class CollectorLineParser(knownSetCodes: Set<SetCode>) {
+    private val known: Set<String> = knownSetCodes.map { it.value.uppercase() }.toSet()
+
+    /** Known codes by their [skeleton]; a skeleton two codes share maps to null, so a misread never picks between them. */
+    private val bySkeleton: Map<String, String?> =
+        known.groupBy(::skeleton).mapValues { (_, codes) -> codes.singleOrNull() }
+
+    private class Token(val line: Int, val position: Int, val text: String)
+
+    /** Returns null when [text] holds no set code, collector number or language. */
+    fun parse(text: String, confidence: Double = 1.0): CollectorClue? {
+        val tokens = text.uppercase().lines().flatMapIndexed { line, content ->
+            content.split(SEPARATORS).filter { it.isNotEmpty() }.mapIndexed { position, token -> Token(line, position, token) }
+        }
+        if (tokens.isEmpty()) return null
+
+        val (setToken, set, languageToken) = findSetAndLanguage(tokens)
+        val used = setOfNotNull(setToken, languageToken)
+        val numberToken = tokens.filter { it !in used }.let { free ->
+            free.firstOrNull { '/' in it.text && numberOf(it.text) != null } ?: free.firstOrNull { numberOf(it.text) != null }
+        }
+        val number = numberToken?.let { numberOf(it.text) }
+        val language = languageToken?.let { token -> PRINTED_LANGUAGES[token.text] ?: PRINTED_LANGUAGES[token.text.takeLast(2)] }
+        if (set == null && number == null && language == null) return null
+
+        return CollectorClue(
+            setCode = set?.let(SetCode::of),
+            collectorNumber = number?.let(::CollectorNumber),
+            language = language,
+            rarity = numberToken?.let { rarityNextTo(it, tokens) },
+            confidence = confidence,
+        )
+    }
+
+    private data class SetAndLanguage(val setToken: Token?, val set: String?, val languageToken: Token?)
+
+    /**
+     * The set code stands right before the language (`M15 • EN`), which tells it apart from an artist's name that
+     * happens to spell a set code. Without that pair, each is looked for separately.
+     */
+    private fun findSetAndLanguage(tokens: List<Token>): SetAndLanguage {
+        val pairs = tokens.zipWithNext().filter { (first, second) -> first.line == second.line && second.text in PRINTED_LANGUAGES }
+        pairs.firstOrNull { (first, _) -> first.text in known }?.let { (first, second) -> return SetAndLanguage(first, first.text, second) }
+        // Right before the language, a word is the set code even if it could also pass for a number ("5LD").
+        pairs.firstOrNull { (first, _) -> fuzzySet(first.text, mayLookLikeANumber = true) != null }
+            ?.let { (first, second) -> return SetAndLanguage(first, fuzzySet(first.text, mayLookLikeANumber = true), second) }
+        val languageToken = tokens.firstOrNull { it.text in PRINTED_LANGUAGES }
+        if (languageToken == null) {
+            // The dot between them was lost and the two were read as one word: "DOMEN". Only when no language
+            // stands by itself, or an artist's name would do: "Allen" is the set ALL followed by EN.
+            tokens.firstOrNull { it.text.length > 2 && it.text.takeLast(2) in PRINTED_LANGUAGES && it.text.dropLast(2) in known }
+                ?.let { return SetAndLanguage(it, it.text.dropLast(2), it) }
+        }
+
+        val setToken = tokens.firstOrNull { it.text in known } ?: tokens.firstOrNull { it !== languageToken && fuzzySet(it.text) != null }
+        return SetAndLanguage(setToken, setToken?.let { if (it.text in known) it.text else fuzzySet(it.text) }, languageToken)
+    }
+
+    /** A known set code that [token] is a plausible misreading of: same length, differing only in look-alike characters. */
+    private fun fuzzySet(token: String, mayLookLikeANumber: Boolean = false): String? {
+        if (token.length !in 3..6 || token in PRINTED_LANGUAGES) return null
+        if (!mayLookLikeANumber && numberOf(token) != null) return null
+        return bySkeleton[skeleton(token)]
+    }
+
+    /**
+     * The collector number in [token], without leading zeros and without the set's card count: `100/269` and `0100`
+     * are both `100`. Look-alike letters are read as digits when that makes the whole token a number (`O1OO`).
+     */
+    private fun numberOf(token: String): String? {
+        val match = NUMBER.matchEntire(token) ?: run {
+            if (token.none { it.isDigit() }) return null
+            // Only when every character then is a digit: with a letter left over, "D0M" would pass as "00m".
+            DIGITS_ONLY.matchEntire(token.map { DIGIT_LOOKALIKES[it] ?: it }.joinToString("")) ?: return null
+        }
+        val digits = match.groupValues[1].trimStart('0').ifEmpty { "0" }
+        return digits + match.groupValues[2].lowercase()
+    }
+
+    /** The rarity letter stands next to the number: after it on older cards, before it on newer ones. */
+    private fun rarityNextTo(number: Token, tokens: List<Token>): Rarity? =
+        tokens.filter { it.line == number.line && (it.position == number.position - 1 || it.position == number.position + 1) }
+            .sortedBy { it.position }
+            .firstNotNullOfOrNull { RARITY_LETTERS[it.text] }
+
+    private companion object {
+        /** Everything that separates words on a collector line: spaces, the dot or foil star, and what a brush icon is read as. */
+        val SEPARATORS = Regex("[^A-Z0-9/]+")
+
+        /** Digits, an optional letter suffix (`123a`), an optional card count after a slash. */
+        val NUMBER = Regex("(\\d{1,5})([A-Z]?)(?:/\\d{1,5})?")
+
+        val DIGITS_ONLY = Regex("(\\d{1,5})()(?:/\\d{1,5})?")
+
+        val DIGIT_LOOKALIKES = mapOf('O' to '0', 'Q' to '0', 'D' to '0', 'I' to '1', 'L' to '1', 'S' to '5', 'B' to '8', 'Z' to '2')
+
+        /** Folds characters a text reader mixes up onto one of them, so `M0M` and `MOM` compare equal. */
+        fun skeleton(code: String): String = code.map { SET_LOOKALIKES[it] ?: it }.joinToString("")
+        val SET_LOOKALIKES = mapOf('0' to 'O', 'Q' to 'O', '1' to 'I', 'L' to 'I', '5' to 'S', '8' to 'B', '2' to 'Z', '6' to 'G')
+
+        /** The language codes Wizards prints, which aren't always Scryfall's. */
+        val PRINTED_LANGUAGES: Map<String, Language> = mapOf(
+            "EN" to "en", "SP" to "es", "ES" to "es", "FR" to "fr", "DE" to "de", "IT" to "it", "PT" to "pt",
+            "JP" to "ja", "JA" to "ja", "KR" to "ko", "KO" to "ko", "RU" to "ru", "CS" to "zhs", "CT" to "zht", "PH" to "ph",
+        ).mapValues { Language(it.value) }
+
+        /** `L` is what basic lands print; Scryfall files them under common. */
+        val RARITY_LETTERS = mapOf(
+            "C" to Rarity.COMMON, "U" to Rarity.UNCOMMON, "R" to Rarity.RARE, "M" to Rarity.MYTHIC,
+            "L" to Rarity.COMMON, "S" to Rarity.SPECIAL,
+        )
+    }
+}

@@ -85,6 +85,9 @@ Review findings (and implementer notes) that were deliberately left unfixed when
 - **A clock set back makes a new backup sort as old,** so pruning to the newest 10 can delete it first. [M1c plan]
 - **The first sync reads Scryfall's whole migration history,** several pages, even for an empty collection. With no checkpoint and no copies, record the newest migration id and stop. [M1c plan]
 - **The Backups screen shows times in UTC,** like History. [M1c plan]
+- **"Sync now" does nothing while migrations from an earlier check are still running.** `CatalogViewModel` ignores a new request while its job is active, and the job now lasts until the migrations are read, though the screen already shows the catalog as ready. Queue the request, or show that a sync is still finishing. [M1c plan review]
+- **A failed daily backup shows only on the Backups screen.** Someone who never opens it won't know their backups stopped. Show it on Settings or the collection home, or post a notification. [M1c plan review]
+- **A staged backup can still be left behind when the app dies** between making it and removing it (the plan removes it on failure and on cancellation). The same sweep as for `incoming-…` files would cover it. [M1c plan review]
 
 ## Test coverage gaps
 

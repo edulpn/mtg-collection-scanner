@@ -15,7 +15,7 @@
 **Spec:** `docs/superpowers/specs/2026-11-29-mtg-collection-scanner-design.md`. Section numbers like §9 refer to it.
 
 **Scope:** this is the last of the three plans for spec §12 M1.
-- **In:** backup and restore (§9), scheduled refresh and migrations (§7.3, §7.4), the recovery path, and three backlog entries (see **Backlog** at the end).
+- **In:** backup and restore (§9), scheduled refresh and migrations (§7.3, §7.4), the recovery path, and four backlog entries (see **Backlog** at the end).
 - **Out:**
   - The backup after an import of 50 or more rows (§9). Imports arrive in M4; `CreateBackup.Trigger.IMPORT` is ready for it.
   - iOS implementations of the folder, the file picker and scheduling (M5). Everything shared compiles for iOS.
@@ -29,8 +29,8 @@ Each of these was open when the plan was written. The reason is recorded so a re
 | Android's own backup (`allowBackup`) | **On, for `collection.db` only.** Google's backup and phone-to-phone transfer carry the collection; nothing else is included. | The owner's answer (2026-11-29): it should "not conflict with anything and not give people headaches", with no "custom backup routine". With this, a new phone gets the collection with no setup. The card catalog and the backup settings sit in the no-backup directory, so a restored phone re-downloads card data and never inherits a folder permission that didn't move with it. |
 | Google Drive | Daily backups go to a **picked folder**; **"Save a copy to…"** and **"Restore from a file…"** use the file picker, which works with Drive. | Drive offers single files but not folders to Android's folder picker, so the folder in §9 can't be a Drive folder. This departs from §9's "so Google Drive works" for the automatic backup only. |
 | How a restore replaces data | Copy rows into the live database in one transaction. | Swapping the file under an open connection can corrupt it, and every open query would have to be rebuilt. A transaction is all-or-nothing by itself. |
-| The copy taken before a restore | Kept in the app's own storage, newest 2, listed as "Kept before a restore". | It must work when no folder is picked and when the folder can't be reached, which is exactly when people restore. If it can't be made, nothing is restored. |
-| Daily backup of an unchanged collection | Skipped. | Ten identical daily backups would push every older, different one out of the folder (§9 keeps 10). |
+| The copy taken before a restore | Kept in the app's own storage, newest 5, listed as "Kept before a restore". | It must work when no folder is picked and when the folder can't be reached, which is exactly when people restore. If it can't be made, nothing is restored. Five, so that trying several backups in a row doesn't push out the copy of the collection the user started with. |
+| Daily backup of an unchanged collection | Skipped, unless another folder was picked since. | Ten identical daily backups would push every older, different one out of the folder (§9 keeps 10). A newly picked folder still gets its first backup. |
 | Backups from a newer app | A newer **file format** or **database schema** is refused, with "update the app". A newer **kind of change** in the log is kept: it is listed in History, and undoing it is refused with a reason. | Rows the app can't read must never be loaded. The log is different: the current-state tables don't depend on it, so one unknown entry shouldn't block a restore. |
 | How long a merge waits for the catalog | Until the catalog is 3 days newer than the migration. | Scryfall lists a merge before its bulk file has the new printing, so waiting is right at first. A printing the catalog filters out never arrives; today that stalls every later migration forever. After the wait the copy stays on its old id and shows under "needs attention". |
 | Overlapping syncs | One at a time; a second caller waits, then checks freshness again. | The app and the scheduler would otherwise both build `catalog_next.db`. |
@@ -41,7 +41,7 @@ Each of these was open when the plan was written. The reason is recorded so a re
 | How shared screens open system pickers | A `FilePicker` interface the host passes to `App`. | §4.1 names it as a platform interface, and §4.3 has hosts register platform implementations. No `expect`/`actual` is needed. |
 | Android classes without unit tests | `AndroidBackupFolder`, the two workers, `ActivityFilePicker` and the scheduling are compiled, wired through Koin's `verify()`, and checked by hand on the emulator (Task 7). | The repo has no Robolectric or instrumented tests yet. The classes are kept thin: every rule sits in a use case that is tested on the JVM. |
 
-**How this plan's code was checked.** Every code block below was built in a throwaway worktree on top of `main` (`f48e7f2`) before the plan was written, in task order. `./gradlew check :androidApp:assembleDebug` passed there: 324 JVM tests, 207 iOS simulator tests, the Koin check and lint. On the project emulator the build started WorkManager through Koin, ran the daily backup worker, saved a copy through the system file picker (`VACUUM INTO` through `AndroidSqliteDriver`), and restored it. So a block that doesn't compile during execution means `main` moved or a step was skipped, not that the plan guessed an API.
+**How this plan's code was checked.** Every code block below was built in a throwaway worktree on top of `main` (`f48e7f2`) before the plan was written, in task order. `./gradlew check :androidApp:assembleDebug` passed there: 327 JVM tests, 209 iOS simulator tests, the Koin check and lint. On the project emulator the build started WorkManager through Koin, ran the daily backup worker, saved a copy through the system file picker (`VACUUM INTO` through `AndroidSqliteDriver`), saved over an existing file, backed up into a picked folder, and restored from the folder and from a file. The scheduled sync worker, the recovery screen on a device and Android's own backup were not run; Task 7's manual flows cover them. So a block that doesn't compile during execution means `main` moved or a step was skipped, not that the plan guessed an API.
 
 ## Global constraints
 
@@ -62,9 +62,9 @@ Each of these was open when the plan was written. The reason is recorded so a re
 The failures most likely to hurt someone using this, and where each is pinned down. A reviewer should look hardest here.
 
 1. **A backup damaged or cut short on its way** (a half-synced file, a bad download). It must be refused with the collection untouched. Tests: `aChangedByteFailsTheChecksum`, `aBackupCutShortInTransitIsRefused`, `filesThatAreNotBackupsAreRefused` (Task 4); `aBackupThatFailsItsChecksIsRefusedAndRemoved` (Task 3).
-2. **A restore that fails part-way.** The collection must be exactly as before. Tests: `aRestoreThatFailsLeavesTheCollectionAsItWas` (Task 4), `nothingIsRestoredWhenTheCurrentCollectionCannotBeBackedUpFirst` and `aFailedReplacementLeavesThePublishedStateAlone` (Task 3).
+2. **A restore that fails part-way.** The collection must be exactly as before. And if the failure comes after the data is in place, the app must show what is really stored. Tests: `aRestoreThatFailsLeavesTheCollectionAsItWas` (Task 4); `nothingIsRestoredWhenTheCurrentCollectionCannotBeBackedUpFirst`, `aReplacementThatChangedNothingLeavesThePublishedStateAlone` and `aReplacementThatFailsAfterItsDataIsInPlaceStillPublishesWhatTheStoreHolds` (Task 3).
 3. **A collection that can't be opened.** The user must still be able to save what's there and restore over it, and a scheduled backup must not push a good backup out with a damaged one. Tests: `aCollectionThatCannotBeOpenedCanStillBeReplaced`, `onlyAManualBackupSavesACollectionThatCannotBeOpened` (Task 3); `aDamagedCollectionCanBeBackedUpButNotRestored` (Task 4); `aCollectionThatCannotBeOpenedIsRecoveredByRestoringABackup` (Task 5).
-4. **A folder that stops working** (permission revoked, card removed). Backups must fail visibly, not silently. Tests at the use-case level: `aFailedBackupIsRememberedAndLeavesNoStagedFile` (Task 3), `aFailedBackupShowsWhatToDo` (Task 5). The Android folder code itself has no automated test; Task 7's manual flows cover it.
+4. **A folder that stops working** (permission revoked, card removed). Backups must fail visibly, not silently. Tests at the use-case level: `aFailedBackupIsRememberedAndLeavesNoStagedFile` (Task 3), `aFailedBackupShowsWhatToDo` and `aFolderThatCannotBeTakenShowsAMessageInsteadOfCrashing` (Task 5). The Android folder code itself has no automated test; Task 7's manual flows cover it.
 5. **A backup from an older schema.** The restore migrates it by opening it with the schema-aware driver. There is only schema version 1 today, so no test can exercise a migration yet. **The first change to `Collection.sq` must add a restore test from `collectionSqldelight/databases/1.db`.** This is in the backlog.
 
 ---
@@ -1056,7 +1056,7 @@ Everything about backups that is a rule and not a file format: what a backup is 
 - Create: `shared/domain/src/commonMain/kotlin/dev/edulpn/cardscanner/domain/backup/RestoreBackup.kt`
 - Create: `shared/domain/src/commonMain/kotlin/dev/edulpn/cardscanner/domain/backup/GetBackupOverview.kt`
 - Create: `shared/testing/src/commonMain/kotlin/dev/edulpn/cardscanner/testing/BackupFakes.kt`
-- Test: `shared/domain/src/commonTest/kotlin/dev/edulpn/cardscanner/domain/collection/CollectionLedgerTest.kt` (add five tests)
+- Test: `shared/domain/src/commonTest/kotlin/dev/edulpn/cardscanner/domain/collection/CollectionLedgerTest.kt` (add six tests)
 - Test: `shared/data/src/jvmTest/kotlin/dev/edulpn/cardscanner/data/collection/SqlCollectionStoreTest.kt` (add one test)
 - Test: `shared/domain/src/commonTest/kotlin/dev/edulpn/cardscanner/domain/backup/BackupNamesTest.kt`
 - Test: `shared/domain/src/commonTest/kotlin/dev/edulpn/cardscanner/domain/backup/CreateBackupTest.kt`
@@ -1068,7 +1068,7 @@ Everything about backups that is a rule and not a file format: what a backup is 
 - Produces:
   - `CollectionError.Unreadable(reason: String)`, message "The collection couldn't be opened: …".
   - `CollectionLedger.current()` (and so `commit` and `undo`) throws `Unreadable` when the store doesn't load or breaks an invariant; `state` stays null.
-  - `suspend fun CollectionLedger.reloadAfter(replace: suspend () -> Unit): CollectionState`.
+  - `suspend fun CollectionLedger.reloadAfter(replace: suspend () -> Unit): CollectionState`. It reads the store again whether or not `replace` threw, publishes what it holds, then rethrows `replace`'s failure.
   - `SqlCollectionStore.batch(id)` throws `CollectionError.InvalidOperation` for a batch holding an event this version can't read.
   - `data class BackupInfo(formatVersion: Int, schemaVersion: Long, appVersion: String, createdAt: Instant, copies: Long, containers: Long, slots: Long, batches: Long, sha256: String)`.
   - `data class StagedBackup(name: String, info: BackupInfo)`; `data class StoredBackup(id: String, name: String, sizeBytes: Long?)` with `createdAt: Instant?`.
@@ -1077,24 +1077,26 @@ Everything about backups that is a rule and not a file format: what a backup is 
   - `sealed class BackupError`: `NotABackup`, `Damaged`, `FromNewerVersion`, `Unreadable(reason)`, `NoFolder`, `FolderUnavailable(cause)`, `Failed(what, cause)`.
   - Ports: `BackupArchive` (`create(name, createdAt)`, `open(name)`, `restore(backup)`, `kept()`, `discard(name)`), `BackupFolder` (`name()`, `choose(reference)`, `list()`, `save(backup)`, `fetch(backup, stagedName)`, `delete(backup)`), `BackupDocuments` (`export(backup, document)`, `import(document, stagedName)`), `BackupSettings` (`read()`, `update(change)`).
   - `class CreateBackup(archive, folder, documents, settings, ledger, clock)` with `suspend fun toFolder(trigger: Trigger): Outcome` and `suspend fun toDocument(document: String): BackupInfo`; `enum Trigger { MANUAL, DAILY, IMPORT }`; `sealed interface Outcome { Saved(info), NoFolder, NothingNew }`; `CreateBackup.KEEP = 10`.
-  - `class RestoreBackup(archive, folder, documents, settings, ledger, clock)` with `suspend fun prepare(source: Source): StagedBackup`, `suspend fun restore(backup: StagedBackup): BackupInfo`, `suspend fun cancel(backup: StagedBackup)`; `sealed interface Source { InFolder(backup), OnPhone(backup), Document(reference) }`; `RestoreBackup.KEEP_BEFORE_RESTORE = 2`.
+  - `class RestoreBackup(archive, folder, documents, settings, ledger, clock)` with `suspend fun prepare(source: Source): StagedBackup`, `suspend fun restore(backup: StagedBackup): BackupInfo`, `suspend fun cancel(backup: StagedBackup)`; `sealed interface Source { InFolder(backup), OnPhone(backup), Document(reference) }`; `RestoreBackup.KEEP_BEFORE_RESTORE = 5`.
   - `data class BackupOverview(folderName: String?, inFolder: List<StoredBackup>, onPhone: List<StoredBackup>, lastBackupAt: Instant?, lastError: String?, folderProblem: String? = null)`; `class GetBackupOverview(archive, folder, settings)` with `suspend operator fun invoke(): BackupOverview`.
-  - Testing: `InMemoryCollectionStore.failLoad: Exception?` and `replaceWith(newState)`; `class FakeBackups(store: InMemoryCollectionStore)` with `archive`, `folder`, `documents`, `settings`, and the test hooks `staged`, `inFolder`, `picked`, `folderName`, `status`, `failNextCreate`, `folderFailure`, `content(state, createdAt, problem)`.
+  - Testing: `InMemoryCollectionStore.failLoad: Exception?` and `replaceWith(newState)`; `class FakeBackups(store: InMemoryCollectionStore)` with `archive`, `folder`, `documents`, `settings`, and the test hooks `staged`, `inFolder`, `picked`, `folderName`, `status`, `failNextCreate`, `folderFailure` (thrown by every folder call except `name()`), `content(state, createdAt, problem)`.
 
 **Rules these encode:**
 - **Names carry the time.** `collection-20261130T021500Z.mtgbackup`, UTC to the second, so names sort by time and the list needs no file to be opened. `before-restore-…` is the copy taken before a restore; `incoming-…` is a backup copied in to be read.
 - **A backup into the folder** stages the file, copies it into the folder, deletes this app's backups beyond the newest 10 (files it didn't name are left alone), records the time, and removes the staged file.
-- **The daily backup is skipped when nothing changed** since the last backup: the newest change in the log is the fingerprint.
+- **The daily backup is skipped when nothing changed** since the last backup. The fingerprint is the folder plus the newest change in the log, so a newly picked folder gets a backup even of an unchanged collection.
 - **A scheduled backup never saves a collection that can't be opened.** A manual one does: on the recovery screen that is how the damaged data gets saved.
-- **A failed backup is remembered** in the settings and thrown as a `BackupError` whose message says what to do.
-- **A restore is two steps.** `prepare` checks everything and changes nothing. `restore` makes the before-restore copy, replaces the collection under the ledger's lock, keeps the newest 2 before-restore copies, and clears the fingerprint so the next daily backup runs.
+- **A failed backup is remembered** in the settings and thrown as a `BackupError` whose message says what to do. Whatever goes wrong, the caller only ever sees a `BackupError`.
+- **No staged file outlives its use,** even when the caller is cancelled (a worker stopped mid-save) or the restore fails.
+- **A restore is two steps.** `prepare` checks everything and changes nothing. `restore` makes the before-restore copy and replaces the collection, both under the ledger's lock so no change can land between them and be in neither. It then keeps the newest 5 before-restore copies and clears the fingerprint so the next daily backup runs.
 - **If the before-restore copy can't be made, nothing is restored.**
 - **A restore works when the current collection can't be opened.** `reloadAfter` doesn't load the current state first.
+- **What is published always matches what is stored.** `reloadAfter` reads the store again even when the replacement threw, because a replacement can fail after its data is in place.
 - **A change the app can't read can't be undone,** and says so; it never crashes History (backlog, M1a Task 9).
 
 - [ ] **Step 1: Write the failing tests**
 
-Add these five tests at the end of `class CollectionLedgerTest` in `shared/domain/src/commonTest/kotlin/dev/edulpn/cardscanner/domain/collection/CollectionLedgerTest.kt`:
+Add these six tests at the end of `class CollectionLedgerTest` in `shared/domain/src/commonTest/kotlin/dev/edulpn/cardscanner/domain/collection/CollectionLedgerTest.kt`:
 
 ```kotlin
     @Test
@@ -1146,13 +1148,30 @@ Add these five tests at the end of `class CollectionLedgerTest` in `shared/domai
     }
 
     @Test
-    fun aFailedReplacementLeavesThePublishedStateAlone() = runTest {
+    fun aReplacementThatChangedNothingLeavesThePublishedStateAlone() = runTest {
         ledger.commit("Add Sol Ring") { listOf(CopyAdded(sol)) }
         val before = ledger.current()
 
         assertFailsWith<IllegalStateException> { ledger.reloadAfter { error("the backup vanished") } }
 
         assertEquals(before, ledger.state.value)
+    }
+
+    @Test
+    fun aReplacementThatFailsAfterItsDataIsInPlaceStillPublishesWhatTheStoreHolds() = runTest {
+        ledger.commit("Add Sol Ring") { listOf(CopyAdded(sol)) }
+        val restored = CollectionState.EMPTY.applyAll(listOf(ContainerCreated(binder)))
+
+        assertFailsWith<IllegalStateException> {
+            ledger.reloadAfter {
+                store.replaceWith(restored)
+                error("couldn't delete the extracted file")
+            }
+        }
+
+        assertEquals(restored, ledger.state.value)
+        ledger.commit("Add after") { listOf(CopyAdded(sol)) } // later changes build on what is really stored
+        assertEquals(store.state, ledger.state.value)
     }
 ```
 
@@ -1303,6 +1322,20 @@ class CreateBackupTest {
         ledger.commit("Add another") { listOf(CopyAdded(aCopy(2))) }
         assertIs<Outcome.Saved>(create.toFolder(Trigger.DAILY))
         assertEquals(2, backups.inFolder.size)
+    }
+
+    @Test
+    fun pickingAnotherFolderMakesTheNextDailyBackupRun() = runTest {
+        ledger.commit("Add") { listOf(CopyAdded(aCopy(1))) }
+        assertIs<Outcome.Saved>(create.toFolder(Trigger.DAILY))
+        clock.now += 1.days
+        backups.inFolder.clear() // the new folder starts empty
+
+        backups.folder.choose("content://tree/another")
+
+        assertIs<Outcome.Saved>(create.toFolder(Trigger.DAILY))
+        assertEquals(1, backups.inFolder.size)
+        assertEquals(Outcome.NothingNew, create.toFolder(Trigger.DAILY))
     }
 
     @Test
@@ -1476,15 +1509,15 @@ class RestoreBackupTest {
     }
 
     @Test
-    fun onlyTheNewestTwoBeforeRestoreCopiesAreKept() = runTest {
+    fun onlyTheNewestFiveBeforeRestoreCopiesAreKept() = runTest {
         seedFolder()
-        repeat(3) {
+        repeat(7) {
             restore.restore(restore.prepare(Source.InFolder(inFolder)))
             clock.now += 1.hours
         }
 
         assertEquals(
-            listOf("before-restore-20261130T031500Z.mtgbackup", "before-restore-20261130T041500Z.mtgbackup"),
+            (4..8).map { hour -> "before-restore-20261130T0${hour}1500Z.mtgbackup" }, // the two oldest, 02:15 and 03:15, are gone
             backups.staged.keys.sorted(),
         )
     }
@@ -1529,6 +1562,7 @@ class RestoreBackupTest {
         assertEquals("Couldn't restore the backup: disk full.", error.message)
         assertEquals(before, ledger.current())
         assertEquals(before, store.state)
+        assertEquals(emptyMap(), backups.staged) // the copied-in backup doesn't linger after a failed restore
     }
 
     @Test
@@ -1657,12 +1691,30 @@ Add after `history`:
     /**
      * Runs [replace], which swaps the stored collection for another one (a restore, spec §9), then reads the store
      * again and publishes what it holds now. No commit or undo runs in between, and it doesn't need the current
-     * collection to be readable. When [replace] throws, the published state stays as it was.
+     * collection to be readable.
+     *
+     * The store is read again even when [replace] throws, because a replacement can fail after its data is already
+     * in place. So the published state always matches the store: unchanged if nothing was replaced, the new
+     * collection if it was. [replace]'s failure is then thrown. If the store can't be read afterwards, nothing is
+     * published, and the next access tries again.
      */
     suspend fun reloadAfter(replace: suspend () -> Unit): CollectionState = mutex.withLock {
         withContext(NonCancellable) {
-            replace()
-            read().also { _state.value = it }
+            var failure: Throwable? = null
+            try {
+                replace()
+            } catch (e: Throwable) {
+                failure = e
+            }
+            val stored = try {
+                read()
+            } catch (e: CollectionError.Unreadable) {
+                if (failure == null) failure = e
+                null
+            }
+            _state.value = stored
+            failure?.let { throw it }
+            checkNotNull(stored)
         }
     }
 ```
@@ -1870,6 +1922,8 @@ package dev.edulpn.cardscanner.domain.backup
 
 import dev.edulpn.cardscanner.domain.collection.CollectionLedger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
@@ -1904,15 +1958,16 @@ class CreateBackup(
      * the Backups screen can show that the last backup failed, and is thrown as a [BackupError]. A collection that
      * can't be opened is such a failure for every trigger except [Trigger.MANUAL].
      */
-    suspend fun toFolder(trigger: Trigger): Outcome {
+    suspend fun toFolder(trigger: Trigger): Outcome = asBackupError("save the backup") {
         if (folder.name() == null) {
             if (trigger == Trigger.MANUAL) throw BackupError.NoFolder()
-            return Outcome.NoFolder
+            return@asBackupError Outcome.NoFolder
         }
-        val fingerprint = fingerprint()
+        val status = settings.read()
+        val fingerprint = fingerprint(status.folder)
         // Ten identical daily backups would push every older, different one out of the folder.
-        if (trigger == Trigger.DAILY && settings.read().lastFingerprint == fingerprint) return Outcome.NothingNew
-        return try {
+        if (trigger == Trigger.DAILY && status.lastFingerprint == fingerprint) return@asBackupError Outcome.NothingNew
+        try {
             // An unattended backup of a collection that can't be opened would push a good backup out of the folder.
             // A manual one is allowed: on the recovery screen it is how the damaged data gets saved.
             if (trigger != Trigger.MANUAL) ledger.current()
@@ -1922,7 +1977,8 @@ class CreateBackup(
                 folder.save(staged)
                 prune()
             } finally {
-                archive.discard(staged.name)
+                // Even when the caller was cancelled (a worker stopped mid-save), so no staged file is left behind.
+                withContext(NonCancellable) { archive.discard(staged.name) }
             }
             settings.update { it.copy(lastBackupAt = now, lastFingerprint = fingerprint, lastError = null) }
             Outcome.Saved(staged.info)
@@ -1936,21 +1992,15 @@ class CreateBackup(
     }
 
     /** "Save a copy to…": writes one backup to the document the user just created with the system file picker. */
-    suspend fun toDocument(document: String): BackupInfo = try {
+    suspend fun toDocument(document: String): BackupInfo = asBackupError("save the copy") {
         val now = clock.now()
         val staged = archive.create(BackupNames.regular(now), now)
         try {
             documents.export(staged, document)
         } finally {
-            archive.discard(staged.name)
+            withContext(NonCancellable) { archive.discard(staged.name) }
         }
         staged.info
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: BackupError) {
-        throw e
-    } catch (e: Exception) {
-        throw BackupError.Failed("save the copy", e)
     }
 
     /** Deletes this app's backups in the folder beyond the newest [KEEP]. Files it didn't name are left alone. */
@@ -1962,8 +2012,23 @@ class CreateBackup(
             .forEach { folder.delete(it) }
     }
 
-    /** The newest change in the log: it differs whenever the collection has changed. */
-    private suspend fun fingerprint(): String = ledger.history(limit = 1).firstOrNull()?.id?.value ?: NO_CHANGES
+    /**
+     * The folder and the newest change in the log. It differs whenever the collection has changed, and whenever
+     * another folder was picked: a new folder gets a backup even of an unchanged collection.
+     */
+    private suspend fun fingerprint(folderReference: String?): String =
+        "$folderReference|${ledger.history(limit = 1).firstOrNull()?.id?.value ?: NO_CHANGES}"
+
+    /** Whatever goes wrong, the caller gets a [BackupError] with a message it can show. */
+    private suspend fun <T> asBackupError(what: String, block: suspend () -> T): T = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: BackupError) {
+        throw e
+    } catch (e: Exception) {
+        throw BackupError.Failed(what, e)
+    }
 
     companion object {
         /** Spec §9: the app keeps the last 10. */
@@ -1982,6 +2047,8 @@ package dev.edulpn.cardscanner.domain.backup
 
 import dev.edulpn.cardscanner.domain.collection.CollectionLedger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
@@ -2021,16 +2088,24 @@ class RestoreBackup(
     /**
      * Replaces the collection with [backup]'s and publishes it, after taking a before-restore copy of the current
      * one. If that copy can't be made, nothing is restored. The newest [KEEP_BEFORE_RESTORE] copies are kept.
+     * Whether it works or not, a backup that was copied in to be read is removed afterwards.
      */
     suspend fun restore(backup: StagedBackup): BackupInfo = wrapping("restore the backup") {
-        val now = clock.now()
-        archive.create(BackupNames.beforeRestore(now), now)
-        ledger.reloadAfter { archive.restore(backup) }
-        archive.kept().drop(KEEP_BEFORE_RESTORE).forEach { archive.discard(it.name) }
-        discardIncoming(backup)
-        // The next daily backup must run even if the restored log ends in the change that was last backed up.
-        settings.update { it.copy(lastFingerprint = null) }
-        backup.info
+        try {
+            // Both steps hold the ledger's lock, so no change can land between the copy and the replacement and be
+            // missing from both.
+            ledger.reloadAfter {
+                val now = clock.now()
+                archive.create(BackupNames.beforeRestore(now), now)
+                archive.restore(backup)
+            }
+            archive.kept().drop(KEEP_BEFORE_RESTORE).forEach { archive.discard(it.name) }
+            // The next daily backup must run even if the restored log ends in the change that was last backed up.
+            settings.update { it.copy(lastFingerprint = null) }
+            backup.info
+        } finally {
+            withContext(NonCancellable) { discardIncoming(backup) }
+        }
     }
 
     /** Drops a prepared backup the user decided not to restore. */
@@ -2042,7 +2117,7 @@ class RestoreBackup(
             copyIn(name)
             return archive.open(name)
         } catch (e: Exception) {
-            archive.discard(name)
+            withContext(NonCancellable) { archive.discard(name) }
             throw e
         }
     }
@@ -2063,7 +2138,11 @@ class RestoreBackup(
     }
 
     companion object {
-        const val KEEP_BEFORE_RESTORE = 2
+        /**
+         * Enough that trying several backups in a row doesn't push out the copy of the collection the user started
+         * with.
+         */
+        const val KEEP_BEFORE_RESTORE = 5
     }
 }
 ```
@@ -2231,6 +2310,7 @@ class FakeBackups(private val store: InMemoryCollectionStore) {
         override suspend fun name(): String? = folderName
 
         override suspend fun choose(reference: String) {
+            folderFailure?.let { throw it }
             folderName = reference
             status = status.copy(folder = reference)
         }
@@ -2313,7 +2393,7 @@ Add at the end of the class:
 - [ ] **Step 7: Run the tests to see them pass**
 
 Run: `./gradlew :shared:domain:jvmTest :shared:data:jvmTest --console=plain`
-Expected: BUILD SUCCESSFUL, with `CollectionLedgerTest` 17, `SqlCollectionStoreTest` 6, `BackupNamesTest` 4, `CreateBackupTest` 9, `RestoreBackupTest` 10 and `GetBackupOverviewTest` 3.
+Expected: BUILD SUCCESSFUL, with `CollectionLedgerTest` 18, `SqlCollectionStoreTest` 6, `BackupNamesTest` 4, `CreateBackupTest` 10, `RestoreBackupTest` 10 and `GetBackupOverviewTest` 3.
 
 Then run `./gradlew jvmTest --console=plain`. Expected: BUILD SUCCESSFUL. No existing test relied on the raw exception a failed load used to throw.
 
@@ -2359,6 +2439,7 @@ The data layer behind `BackupArchive` and `BackupSettings`: how a `.mtgbackup` i
 - **A consistent snapshot.** `VACUUM INTO` copies the live database in one read transaction, so a write in progress is either all in or all out. It works on a collection whose rows no longer make sense, which is what "save the damaged data" needs.
 - **The counts come from the snapshot,** not the live database, so they describe exactly what the file holds.
 - **Checks, in order:** it opens as a zip with a manifest we understand, or it "isn't a Card Scanner backup"; its format and schema versions aren't newer than the app's; the SHA-256 of its database matches; its collection loads and keeps every invariant.
+- **A failure while copying the database out** (a full disk, say) is not "not a backup": it reaches the use case as it is and is reported as "Couldn't read the backup".
 - **Older schemas** are migrated in the extracted file by opening it with the schema-aware driver, before any row is read.
 - **Restore** empties every table and copies the backup's rows in, inside one transaction on the live connection. The change log is copied one batch at a time. The Scryfall migration checkpoint is copied too: it describes how far the restored data had been migrated.
 - **Nothing is left behind.** Extracted databases and partial files are deleted whatever happens.
@@ -3218,14 +3299,14 @@ class SqlBackupArchive(
         val extracted = file("$name.db")
         deleteDatabase(extracted)
         try {
-            val hashing = HashingSink.sha256(fileSystem.sink(extracted))
-            try {
-                fileSystem.openZip(file(name)).source(DATABASE_ENTRY.toPath()).use { source ->
-                    hashing.buffer().use { it.writeAll(source) }
-                }
-            } catch (_: IOException) {
+            val entry = try {
+                fileSystem.openZip(file(name)).source(DATABASE_ENTRY.toPath())
+            } catch (_: IOException) { // not a zip any more, or no database in it
                 throw BackupError.NotABackup()
             }
+            // A failure while copying (a full disk, say) is not "not a backup": it goes to the caller as it is.
+            val hashing = HashingSink.sha256(fileSystem.sink(extracted))
+            entry.use { source -> hashing.buffer().use { it.writeAll(source) } }
             if (hashing.hash.hex() != info.sha256) throw BackupError.Damaged()
             return openDatabase(extracted) { block(it) }
         } finally {
@@ -3405,6 +3486,7 @@ Settings → Backups: pick the folder, back up, save a copy, and restore with a 
 - **A restore always asks first,** with the backup's date and what it holds, and says it replaces the whole collection.
 - **Backing out of a picker changes nothing.** A null result is ignored.
 - **A refused backup says why once** and is never offered for restore.
+- **A failure never crashes the screen.** A `BackupError` is shown as it is; anything else is shown as "That didn't work (…). Try again."
 - **The screen is never `Empty`.** It always has the folder and the actions to show, like the folder screen in M1b.
 - **The collection opens before anything else.** If it can't, the recovery screen says what failed, that nothing was deleted, and offers the two ways out: restore a backup, or first save a copy of what is there.
 - **The gate opens by itself** when a restore publishes a collection.
@@ -3503,6 +3585,21 @@ class BackupViewModelTest {
         vm.folderPicked("content://tree/cards")
         advanceUntilIdle()
         assertEquals("content://tree/cards", loaded(vm).overview.folderName)
+    }
+
+    @Test
+    fun aFolderThatCannotBeTakenShowsAMessageInsteadOfCrashing() = runTest(dispatcher) {
+        backups.folderName = null
+        backups.folderFailure = SecurityException("no permission for this folder")
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        vm.folderPicked("content://tree/cards")
+        advanceUntilIdle()
+
+        assertEquals("That didn't work (no permission for this folder). Try again.", loaded(vm).message)
+        assertNull(loaded(vm).overview.folderName)
+        assertNull(loaded(vm).working)
     }
 
     @Test
@@ -3986,7 +4083,7 @@ class BackupViewModel(
         viewModelScope.launch { reload() }
     }
 
-    /** One action at a time. [action] returns the message to show, if any; a [BackupError] becomes the message. */
+    /** One action at a time. [action] returns the message to show, if any; a failure becomes the message. */
     private fun run(work: BackupScreenState.Work, action: suspend () -> String?) {
         if (working != null) return
         working = work
@@ -3998,6 +4095,8 @@ class BackupViewModel(
                 throw e
             } catch (e: BackupError) {
                 message = e.message
+            } catch (e: Exception) { // a platform failure no use case wrapped: say so, never crash the screen
+                message = "That didn't work (${e.message ?: "unknown error"}). Try again."
             } finally {
                 working = null
             }
@@ -4362,7 +4461,7 @@ fun RecoveryScreen(error: Throwable, backupViewModel: BackupViewModel, onRetry: 
 - [ ] **Step 6: Run the tests to see them pass**
 
 Run: `./gradlew :shared:features:jvmTest --console=plain`
-Expected: BUILD SUCCESSFUL, with `BackupViewModelTest` 9, `BackupTextTest` 1, `CollectionHealthViewModelTest` 3 and `RecoveryUiTest` 1.
+Expected: BUILD SUCCESSFUL, with `BackupViewModelTest` 10, `BackupTextTest` 1, `CollectionHealthViewModelTest` 3 and `RecoveryUiTest` 1.
 
 If `RecoveryUiTest` fails for a harness reason rather than app behaviour, make the smallest change to the harness and record it as a deviation, as in M1b's UI tests. Never weaken the assertions on the collection.
 
@@ -4408,6 +4507,8 @@ The Android half: documents through the Storage Access Framework, two WorkManage
 **Rules these encode:**
 - **The picked folder is still the picked folder when it can't be reached.** `name()` keeps answering; listing or saving fails with `BackupError.FolderUnavailable`, which the use cases record and show.
 - **Files cross the document boundary whole.** SQLite and the zip reader need real files, so documents are copied to and from the app's backup directory; nothing is parsed from a stream.
+- **A document is written in truncating mode (`"wt"`).** Plain `"w"` keeps the old bytes past the new end when the user saves over a larger file, and a zip is read from its end.
+- **A half-written file is deleted from the folder.** It has a backup's name, so it would be listed and counted among the newest 10.
 - **Workers hold no rules.** Each calls one use case and maps the result: success, or retry up to three attempts and then wait for the next period.
 - **Koin builds the workers** (`workerOf`), so WorkManager's own startup entry is removed from the manifest and `startBackgroundWork()` starts it with Koin's factory.
 - **Scheduling again changes nothing that is running.** `ExistingPeriodicWorkPolicy.UPDATE` keeps each job's place in its period.
@@ -4504,8 +4605,7 @@ class AndroidBackupFolder(
     }
 
     override suspend fun choose(reference: String) {
-        withContext(io) {
-            val previous = tree()
+        inFolder { previous ->
             val picked = Uri.parse(reference)
             resolver.takePersistableUriPermission(picked, PERMISSIONS)
             settings.update { it.copy(folder = reference, lastError = null) }
@@ -4537,7 +4637,13 @@ class AndroidBackupFolder(
             tree ?: throw BackupError.NoFolder()
             val created = DocumentsContract.createDocument(resolver, folderDocument(tree), MIME_TYPE, backup.name)
                 ?: throw IOException("The folder refused a new file.")
-            copyOut(backup.name, created)
+            try {
+                copyOut(backup.name, created)
+            } catch (e: Exception) {
+                // A half-written file has a backup's name: it would be listed, and counted among the newest 10.
+                runCatching { DocumentsContract.deleteDocument(resolver, created) }
+                throw e
+            }
         }
     }
 
@@ -4567,7 +4673,9 @@ class AndroidBackupFolder(
         }
 
     private fun copyOut(stagedName: String, document: Uri) {
-        val output = resolver.openOutputStream(document) ?: throw IOException("The file can't be written.")
+        // "wt" truncates. Plain "w" keeps the old bytes past the new end when the user picked an existing, larger
+        // file to overwrite, and a zip is read from its end.
+        val output = resolver.openOutputStream(document, "wt") ?: throw IOException("The file can't be written.")
         output.sink().buffer().use { sink -> fileSystem.source(directory / stagedName).use { sink.writeAll(it) } }
     }
 
@@ -5173,7 +5281,7 @@ class MainActivity : ComponentActivity() {
 - [ ] **Step 4: Build and run every check**
 
 Run: `./gradlew check :androidApp:assembleDebug --console=plain`
-Expected: BUILD SUCCESSFUL: 324 JVM tests, 207 iOS simulator tests, `KoinModulesVerificationTest` and lint.
+Expected: BUILD SUCCESSFUL: 327 JVM tests, 209 iOS simulator tests, `KoinModulesVerificationTest` and lint.
 
 - [ ] **Step 5: Close the backlog entry and commit**
 
@@ -5195,9 +5303,9 @@ Use the project's own emulator, never the owner's work emulator, and pass `-s <s
 5. **Restore from the folder.** Add a card first (Add cards → search → Add). Then Backups → Restore on the folder's backup. The dialog gives the backup's date and counts. **Restore** says "Restored the backup from …", the home shows the collection without the new card, and "Kept before a restore" lists one copy. Restoring that copy brings the new card back.
 6. **Restore from a file… .** Pick the copy saved in flow 3: the dialog appears and the restore works. Pick any other file (take a screenshot first, so Downloads or Pictures has one): the snackbar says "That file isn't a Card Scanner backup." and nothing changes.
 7. **History after a restore.** More → History lists the restored changes, and Undo on one works.
-8. **Sync now.** Settings → Sync now finishes with no crash. Then read the migration checkpoint on the host: `adb exec-out run-as dev.edulpn.cardscanner cat databases/collection.db > /tmp/collection.db && sqlite3 /tmp/collection.db "select * from collection_meta"`. Expected: a `scryfall_migration_last_id` row. This is the first time the app has read Scryfall's `/migrations`.
-9. **The scheduled sync.** `adb shell dumpsys jobscheduler | grep -c dev.edulpn.cardscanner` is above 0. Force the sync job to run now: find its id with `adb shell dumpsys jobscheduler | grep -B2 -A12 "dev.edulpn.cardscanner/androidx.work.impl.background.systemjob.SystemJobService"`, then `adb shell cmd jobscheduler run -f dev.edulpn.cardscanner <id>`. Logcat shows `Worker result SUCCESS` for `CardDataSyncWorker`.
-10. **Recovery.** Force-stop the app. Damage the collection on the host and push it back:
+8. **Sync now.** Settings → Sync now finishes with no crash. Wait about ten seconds (the first run reads several pages of migrations), force-stop the app so no write is in flight, then read the migration checkpoint on the host: `adb exec-out run-as dev.edulpn.cardscanner cat databases/collection.db > /tmp/collection.db && sqlite3 /tmp/collection.db "select * from collection_meta"`. Expected: a `scryfall_migration_last_id` row. This is the first time the app has read Scryfall's `/migrations`.
+9. **The scheduled sync.** `adb shell dumpsys jobscheduler | grep -c dev.edulpn.cardscanner` is above 0. The sync's first run is 12 hours after install, and WorkManager won't run periodic work before its time even when the job is forced. So first move the emulator's clock 13 hours ahead (Settings → System → Date & time, automatic time off). Then find the job's id with `adb shell dumpsys jobscheduler | grep -B2 -A12 "dev.edulpn.cardscanner/androidx.work.impl.background.systemjob.SystemJobService"` and run `adb shell cmd jobscheduler run -f dev.edulpn.cardscanner <id>`. Logcat shows `Worker result SUCCESS` for `CardDataSyncWorker`. Put the clock back afterwards. If the clock can't be changed on this image, say so in the report as unverified.
+10. **Recovery.** Force-stop the app, so the database file is complete by itself. Damage the collection on the host and push it back:
     ```bash
     adb exec-out run-as dev.edulpn.cardscanner cat databases/collection.db > /tmp/damaged.db
     sqlite3 /tmp/damaged.db "update card_copy set container_id = 'nowhere' where rowid = (select min(rowid) from card_copy)"
@@ -5265,6 +5373,10 @@ Fix anything that fails before the PR. Then push `m1c/backup-restore-scheduling`
 - `incoming-…` files left by a crash are never swept.
 - A backup the folder renamed ("… (1).mtgbackup") isn't listed or pruned.
 - Restoring an older schema is untested until a second schema exists.
+- Nothing tests a restore that fails inside its transaction.
 - The Undo snackbar can offer Undo for a change a restore removed.
 - A clock set back makes a new backup sort as old.
 - The first sync reads Scryfall's whole migration history.
+- The Backups screen shows times in UTC.
+- "Sync now" does nothing while migrations from an earlier check are still running.
+- A failed daily backup shows only on the Backups screen.

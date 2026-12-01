@@ -69,7 +69,7 @@ View (Compose MP) → ViewModel → Use case ─→ Domain model + rules
 Koin is used fully and idiomatically:
 - `koin-core`, `koin-compose` and `koin-compose-viewmodel`, with the constructor DSL (`singleOf`, `factoryOf`, `viewModelOf`).
 - One module per layer and feature, plus a `platformModule` with a separate implementation for Android and for iOS. On iOS, implementations written in Swift are registered from the host app.
-- A **scan-session scope** that holds the camera, trigger state and tray for the lifetime of one scan session.
+- A **scan-session scope** that holds the capture pipeline, its trigger state and the session's photos for the lifetime of one scan screen. The camera itself is one for the app, because it remembers the zoom, and the tray lives in the scan session that the screen's ViewModel holds.
 - Navigation arguments are passed into ViewModels through Koin parameters.
 - `getAll<Importer>()` and `getAll<Exporter>()` provide the import/export plug-in seam (§8).
 
@@ -102,7 +102,7 @@ mtg-collection-scanner/
 └── docs/
 ```
 
-Each folder under `shared/` is its own Gradle module (`:shared:domain`, `:shared:recognition`, `:shared:data`, `:shared:platform`, `:shared:features`, `:shared:app`), plus `:shared:testing`: test fakes and fixtures, used only by other modules' tests. `:shared:platform` is created in M2b, when its first interface (`CameraSource`) is needed. It holds the camera, the text reader and the art embedder, which keeps CameraX, ML Kit and LiteRT out of the data layer. Storage stays where it is used: the Android-specific classes for data (database driver, network status, the backup folder over the Storage Access Framework) live in `:shared:data`'s `androidMain`, and `FilePicker` sits with the backup screens in `:shared:features`, implemented by the host app. `:shared:domain` and `:shared:recognition` declare no framework dependencies, so the "no framework imports" rule is enforced by the build rather than by convention.
+Each folder under `shared/` is its own Gradle module (`:shared:domain`, `:shared:recognition`, `:shared:data`, `:shared:platform`, `:shared:features`, `:shared:app`), plus `:shared:testing`: test fakes and fixtures, used only by other modules' tests. `:shared:platform` is created in M2b, when its first interface (`CameraSource`) is needed. It holds the camera, the text reader and the art embedder, and the capture pipeline that joins them to `:shared:recognition`, which keeps CameraX, ML Kit and LiteRT out of the data layer. Screens don't depend on it: they see the pipeline as a domain port (`CardCapture`), and get the camera's live picture and its permission from the host app, like `FilePicker`. Storage stays where it is used: the Android-specific classes for data (database driver, network status, the backup folder over the Storage Access Framework) live in `:shared:data`'s `androidMain`, and `FilePicker` sits with the backup screens in `:shared:features`, implemented by the host app. `:shared:domain` and `:shared:recognition` declare no framework dependencies, so the "no framework imports" rule is enforced by the build rather than by convention.
 
 ## 5. Scan pipeline
 
@@ -118,7 +118,8 @@ CameraSource ─frames─▶ CardLocator ─flattened card─▶ CaptureTrigger 
   - A one-time calibration stores a **search area** (the tray opening in the image), the expected card orientation, and the range of expected card sizes.
   - Each capture detects the outline of the top card within that area. The search area also limits the motion trigger (§5.3).
   - Focus is triggered at the card centre for every capture (§5.4), because the distance changes from card to card.
-  - The 1 mm per-side clearance in the tray keeps cards aligned. A card can still land rotated 180°, so both orientations are tried and the more confident result is kept.
+  - The 1 mm per-side clearance in the tray keeps cards aligned. A card can still land rotated 180°. Which end is up is read from what stands at a card's bottom (the collector line with its set code, an old frame's number with its total, the copyright line, an old frame's artist credit), never from how well a line fits a card's name: a flavour text's attribution names a card too. When nothing at either end was read, both orientations are tried and the name alone resolves nothing.
+  - As built and measured in M2b, the lens over the middle of the tray is not the main (1×) one: at 1× a card's centre sits at 54–64 % of the picture's width, and further out as the pile grows. Calibration must find the card, not assume it is centred, and chooses the lens and zoom.
 - **Handheld mode.** The card's outline (four corners) is detected in every frame. A capture only happens when that outline is stable and big enough.
 - Both modes produce the same **flattened card image** at a fixed resolution. Nothing after the `CardLocator` knows which mode produced it.
 
@@ -129,6 +130,15 @@ The template regions on the flattened image are: name bar, art box, type line an
 - Showcase and borderless frames.
 - Split, adventure and double-faced cards.
 - Full-art basic lands.
+
+The text reader reads the whole card picture once and returns every line with its box; a template then says which lines are the name and which the collector line. One pass costs about the same whatever it reads (330–530 ms on the reference device), so reading each region of each template separately would cost seconds, and lines with boxes can be replayed exactly in tests (§11.2).
+
+Until the card's outline is detected and the picture flattened (M2c), the regions are measured inside the rectangle the card's text covers, from its name to its collector line, instead of inside the picture: that finds the card's printed area wherever it lies and however large it is.
+
+Measured on the owner's cards in M2b, three templates cover the five kinds:
+- **Standard** (2015 and later): the name at the top, the collector line at the bottom left. Borderless and showcase cards, full-art lands, adventure cards and the faces of double-faced cards print the same two places.
+- **Old frame** (before 2015): the same name; no set code or language, only `141/350` somewhere along the bottom.
+- **Split:** two names printed sideways along the left; the collector line as on a standard card.
 
 ### 5.3 Capture trigger
 `CaptureTrigger` is a state machine in `recognition/`:
@@ -145,6 +155,7 @@ The template regions on the flattened image are: name bar, art box, type line an
 ### 5.4 Glare handling (ambient light only, no flash)
 - On capture, the app runs one autofocus at the card centre, locks focus, and takes a **burst of 3 frames** at exposure compensation of roughly −1, 0 and +0.7 EV. Focus is unlocked again after the burst.
 - At the shortest stand distance (about 96 mm), M2 checks that the Pixel 10 Pro's main camera still focuses. If it doesn't, the camera choice moves to the lens that supports close focus.
+  - Checked in M2b: the main lens focuses from 10.5 cm and still gave a sharp, fully read card on a full tray (about 9.5 cm), but at 1× that card no longer fits in the picture. Zoomed out below 1× the phone uses its ultrawide lens, which focuses from 2 cm and showed and read the whole card. M2c picks the lens and the zoom per capture.
 - **Glare score per region:** the fraction of near-saturated, low-chroma pixels in that region (name bar, art box, set symbol, collector line).
 - Each clue extractor reads its region only from the frames where that region is clean enough. Text from several frames is combined by agreement weighted by confidence.
 - If every frame is glared for a region, that clue is simply missing and the resolver relies on the others.
@@ -165,6 +176,11 @@ Each extractor returns zero or more clues, each with a confidence value:
 - **Input:** the set of clues. **Output:** a ranked list of `(printingId, score)` with an overall confidence.
 - Candidates are generated from every clue: name → printings of that card, collector line → one exact printing, art → printings sharing that illustration. Each candidate is then scored by how many clues agree with it, using weights per clue type.
 - A collector line that exactly matches a printing whose name and art agree is nearly conclusive. Shared-art reprints are separated by the collector line or set symbol. Without either of those, the default is the most recent non-promo printing that matches the art, and the confidence is lowered so the tray highlights the card.
+- With text clues only (until M3's art clue), a card is resolved without asking in two cases, and in no other:
+  - The collector line's **set and number together** name a printing of the card the name picks out. The name picks a card out when that card is its best match, and either the name was read exactly or every other card it could be scores clearly lower. A card that goes by the same name (an Art Series card and the card it shows) is not another card it could be.
+  - The name was read exactly, **the card was printed only once**, the collector line doesn't speak against that printing, no other card's name anywhere in the catalog is one character away, and the name was found where a card's name is (see §5.1: not when the card's orientation couldn't be told).
+- Until the card's outline is found (M2c), a second card's text in the picture is told by what one card can't show: something a card prints once (its name, its language line, its number with the rarity, its copyright line) standing there twice, a bottom at both ends, more rows at the bottom than a card has, or text at the bottom standing left of all the card's other text. Such a picture resolves nothing without asking. And a name is taken for the card's only when the text runs from that name down to a bottom line with nothing above it, beside it but the mana cost, under it where the art is, or below the bottom line; otherwise the name alone resolves nothing. These checks catch what a second card adds, not a neighbour whose visible text fits inside what one card looks like, so until M2c the promise of no wrong card without asking is for one card in the picture (the owner's decision, 2026-11-30).
+- A set code without its number confirms nothing, and neither does a number without its set: one misread character turns a set code into a sibling set's, and much-reprinted cards have printings a digit apart. A collector line that names another card than the name does leaves both for review.
 - At or above `autoAcceptThreshold`, the card is **resolved**. Below it, the card is **needs review**, with the top 5 candidates and the captured photo attached.
 - The resolver is pure Kotlin. It is tested against committed clue fixtures (§11.2).
 
@@ -462,6 +478,8 @@ M1 and M2 are each planned and built in three parts. M1: collection core, collec
 | Domain | Ports and adapters, value objects, append-only change log | Thin models |
 | Formats | Generic `Format` with zones and rules | Commander only |
 | Text recognition | ML Kit v2 with the bundled Latin model | The model downloaded through Play services on first use; a second engine for F-Droid in v1 |
+| Reading a card's text | One pass over the whole card picture; templates assign the lines to clues | A pass of the text reader per region and template |
+| Accepting a printing on text alone | Only a set and number that together name a printing of the named card, or an exactly read name of a card printed once | A set code alone; a name alone for a card with several printings |
 | Where native code lives | Camera and ML in `:shared:platform`; storage adapters with the data layer | One module for everything native |
 | License | GPL-3.0-only + CLA; owner keeps copyright | PolyForm Noncommercial (not OSI open source), AGPL-3.0, Apache-2.0, MIT |
 

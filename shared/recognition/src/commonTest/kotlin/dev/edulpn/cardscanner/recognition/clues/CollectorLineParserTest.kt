@@ -10,7 +10,7 @@ import kotlin.test.assertNull
 
 class CollectorLineParserTest {
     private val parser = CollectorLineParser(
-        listOf("m15", "dom", "znr", "mom", "fdn", "war", "one", "2x2", "40k", "plst", "sld", "all", "rav", "eve").map(SetCode::of).toSet(),
+        listOf("m15", "dom", "znr", "mom", "fdn", "war", "one", "2x2", "40k", "plst", "sld", "all", "rav", "eve", "eoc", "iko").map(SetCode::of).toSet(),
     )
 
     private fun clue(set: String?, number: String?, language: String?, rarity: Rarity?, confidence: Double = 1.0) = CollectorClue(
@@ -162,5 +162,56 @@ class CollectorLineParserTest {
     @Test
     fun aParserWithNoSetCodesStillReadsTheRest() {
         assertEquals(clue(null, "100", "en", Rarity.COMMON), CollectorLineParser(emptySet()).parse("C 0100\nMOM • EN"))
+    }
+
+    // The cases below are what ML Kit returned for the owner's cards in the stand (recorded 2026-11-30).
+
+    @Test
+    fun aRarityGluedToTheNumberIsReadAsBoth() {
+        assertEquals(clue("eoc", "147", "en", Rarity.RARE), parser.parse("RO147\nEOC• EN >PITR DURA"))
+        assertEquals(clue("eoc", "179", "en", Rarity.RARE), parser.parse("RO179\nEOC• EN >ANDREW MAR"))
+        assertEquals(clue("mom", "100", "en", Rarity.COMMON), parser.parse("C0100\nMOM • EN"))
+    }
+
+    @Test
+    fun aPromosLineIsReadWithoutARarity() {
+        // "P 0004 Promo" over "PRM ★ EN": PRM is no set the catalog has, so only the number and the language are read.
+        assertEquals(clue(null, "4", "en", null), parser.parse("P O004 Promo\nPRM *EN >loIN TeDRICK"))
+    }
+
+    @Test
+    fun aWordOfLookAlikeLettersIsNotAGluedNumber() {
+        assertEquals(clue("dom", null, "en", null), parser.parse("DOM • EN > SOLID"))
+        assertEquals(clue("dom", null, "en", null), parser.parse("DOM • EN > LOIS"))
+    }
+
+    @Test
+    fun wordsWithLowerCaseLettersAreNeitherSetCodesNorLanguages() {
+        // Rules text that strayed into the collector line's region: "it" isn't Italian and "All" isn't Alliances.
+        assertNull(parser.parse("Put it into your hand.\nAll creatures get"))
+        // An artist's name in ordinary letters isn't the set RAV glued to EN, or the set EVE.
+        assertNull(parser.parse("> Raven Mimura"))
+        assertNull(parser.parse("Eve Something"))
+        // In capitals, as the card prints them, they are read as before.
+        assertEquals(clue("dom", null, "it", null), parser.parse("DOM • IT"))
+    }
+
+    @Test
+    fun theCopyrightYearIsNotTakenForTheNumber() {
+        assertEquals(clue("eoc", "147", "en", Rarity.RARE), parser.parse("2025\nRO147\nEOC• EN >PITR DURA"))
+        assertEquals(clue("eoc", "147", "en", null), parser.parse("TM & 2025 Wizards\n0147\nEOC • EN"))
+    }
+
+    @Test
+    fun aNumberThatLooksLikeAYearIsStillReadWhenItIsTheOnlyOne() {
+        assertEquals(clue("sld", "1993", "en", Rarity.RARE), parser.parse("R 1993\nSLD • EN"))
+    }
+
+    @Test
+    fun anOldFramesNumberIsTheOneWithItsTotal() {
+        val text = "Illus. Christopher Rush\n™ & © 1993-2010 Wizards of the Coast LLC 146/249"
+        assertEquals(clue(null, "146", null, null, confidence = 0.8), parser.parseNumberOfTotal(text, 0.8))
+        assertNull(parser.parseNumberOfTotal("Illus. Christopher Rush\n© 1995 Wizards of the Coast"))
+        assertNull(parser.parseNumberOfTotal("M15 • EN"))
     }
 }

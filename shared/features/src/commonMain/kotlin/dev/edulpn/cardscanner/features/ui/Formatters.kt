@@ -4,6 +4,7 @@ package dev.edulpn.cardscanner.features.ui
 
 import dev.edulpn.cardscanner.domain.catalog.Currency
 import dev.edulpn.cardscanner.domain.catalog.Finish
+import dev.edulpn.cardscanner.domain.catalog.Language
 import dev.edulpn.cardscanner.domain.catalog.Money
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -30,3 +31,22 @@ fun formatInstant(instant: Instant): String {
     val text = instant.toString()
     return "${text.substring(0, 10)} ${text.substring(11, 16)} UTC"
 }
+
+/** The languages Magic is printed in, by Scryfall's codes, with the names the app shows for them. */
+val CARD_LANGUAGES: List<Pair<Language, String>> = listOf(
+    Language("en") to "English",
+    Language("es") to "Spanish",
+    Language("fr") to "French",
+    Language("de") to "German",
+    Language("it") to "Italian",
+    Language("pt") to "Portuguese",
+    Language("ja") to "Japanese",
+    Language("ko") to "Korean",
+    Language("ru") to "Russian",
+    Language("zhs") to "Chinese (Simplified)",
+    Language("zht") to "Chinese (Traditional)",
+    Language("ph") to "Phyrexian",
+)
+
+/** "German" for `de`; a code the list doesn't have is shown as it is. */
+fun languageName(language: Language): String = CARD_LANGUAGES.firstOrNull { it.first == language }?.second ?: language.code

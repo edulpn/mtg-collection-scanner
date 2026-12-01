@@ -13,7 +13,8 @@ class CardScannerApplication : Application() {
         super.onCreate()
         startKoin {
             androidContext(this@CardScannerApplication)
-            modules(appModules(AppConfig(appVersion = BuildConfig.VERSION_NAME, manifestUrl = MANIFEST_URL)) + androidPlatformModule)
+            val config = AppConfig(appVersion = BuildConfig.VERSION_NAME, manifestUrl = MANIFEST_URL, recordCaptures = BuildConfig.DEBUG)
+            modules(appModules(config) + androidPlatformModule)
             startBackgroundWork()
         }
     }

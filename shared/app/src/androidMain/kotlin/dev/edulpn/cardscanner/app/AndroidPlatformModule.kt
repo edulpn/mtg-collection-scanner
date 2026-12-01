@@ -11,6 +11,14 @@ import dev.edulpn.cardscanner.data.collection.CollectionDriverFactory
 import dev.edulpn.cardscanner.domain.backup.BackupDocuments
 import dev.edulpn.cardscanner.domain.backup.BackupFolder
 import dev.edulpn.cardscanner.domain.catalog.NetworkStatus
+import dev.edulpn.cardscanner.platform.camera.CameraSource
+import dev.edulpn.cardscanner.platform.camera.CameraXCamera
+import dev.edulpn.cardscanner.platform.scan.CaptureRecorder
+import dev.edulpn.cardscanner.platform.scan.FileCaptureRecorder
+import dev.edulpn.cardscanner.platform.scan.FileScanPhotos
+import dev.edulpn.cardscanner.platform.scan.ScanPhotos
+import dev.edulpn.cardscanner.platform.text.MlKitTextReader
+import dev.edulpn.cardscanner.platform.text.TextReader
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
 import okio.FileSystem
@@ -18,8 +26,11 @@ import okio.Path
 import okio.Path.Companion.toOkioPath
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.workmanager.dsl.workerOf
+import org.koin.dsl.bind
 import org.koin.dsl.binds
 import org.koin.dsl.module
+import org.koin.dsl.onClose
+import java.io.File
 
 val androidPlatformModule = module {
     single<HttpClientEngine> { OkHttp.create() }
@@ -40,6 +51,23 @@ val androidPlatformModule = module {
             io = get(Qualifiers.Io),
         )
     } binds arrayOf(BackupFolder::class, BackupDocuments::class)
+    // One camera for the app: the viewfinder opens and closes it, the scan session takes pictures with it.
+    single { CameraXCamera(context = androidContext(), compute = get(Qualifiers.Compute)) } bind CameraSource::class
+    single<TextReader> { MlKitTextReader() }
+    single<CaptureRecorder> {
+        val captures = androidContext().getExternalFilesDir(null)
+        if (get<AppConfig>().recordCaptures && captures != null) {
+            FileCaptureRecorder(directory = File(captures, "captures"), io = get(Qualifiers.Io))
+        } else {
+            CaptureRecorder.None
+        }
+    }
+    scope(Qualifiers.ScanSession) {
+        // In the cache, outside Android's backup. Photos a killed app left behind go when this session saves its first.
+        scoped<ScanPhotos> {
+            FileScanPhotos(root = File(androidContext().cacheDir, "scan-photos"), io = get(Qualifiers.Io))
+        } onClose { it?.clear() }
+    }
     workerOf(::CardDataSyncWorker)
     workerOf(::DailyBackupWorker)
 }

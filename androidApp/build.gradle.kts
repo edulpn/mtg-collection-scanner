@@ -27,6 +27,7 @@ android {
 dependencies {
     implementation(projects.shared.app)
     implementation(projects.shared.features)
+    implementation(projects.shared.platform)
     implementation(libs.androidx.activity.compose)
     implementation(libs.koin.android)
     // The manifest switches off WorkManager's own startup entry, which lint checks against this module's classpath.

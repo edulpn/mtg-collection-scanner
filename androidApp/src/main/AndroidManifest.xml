@@ -4,6 +4,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Not required: on a device without a camera the collection screens still work. -->
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <!-- Android's own backup carries collection.db and nothing else; see the two rules files. -->
     <application

@@ -25,6 +25,10 @@ data class CardRoute(val oracleId: String, val contextContainerId: String? = nul
 @Serializable
 data class FillMissingRoute(val deckId: String)
 
+/** A scan session into a folder, a deck or Unsorted; [intent] is a `ScanIntent` name. */
+@Serializable
+data class ScanRoute(val targetId: String, val intent: String)
+
 @Serializable
 data object HistoryRoute
 

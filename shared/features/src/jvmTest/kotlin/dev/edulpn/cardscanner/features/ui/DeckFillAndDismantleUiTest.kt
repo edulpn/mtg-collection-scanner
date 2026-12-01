@@ -64,7 +64,7 @@ class DeckFillAndDismantleUiTest {
         )
         setContent {
             TestHost {
-                DeckScreen(viewModel, onOpenCard = {}, onAddCards = {}, onFillMissing = {}, onOpenHistory = {}, onBack = {})
+                DeckScreen(viewModel, onOpenCard = {}, onAddCards = {}, onScan = {}, onFillMissing = {}, onOpenHistory = {}, onBack = {})
             }
         }
 

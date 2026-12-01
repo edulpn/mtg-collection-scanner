@@ -59,7 +59,9 @@ import dev.edulpn.cardscanner.domain.collection.MigrationCheckpoint
 import dev.edulpn.cardscanner.domain.collection.MoveCopies
 import dev.edulpn.cardscanner.domain.collection.RemoveCopies
 import dev.edulpn.cardscanner.domain.collection.ReturnToOrigin
+import dev.edulpn.cardscanner.domain.scan.CardCapture
 import dev.edulpn.cardscanner.domain.scan.CommitScan
+import dev.edulpn.cardscanner.domain.scan.ScanIntent
 import dev.edulpn.cardscanner.domain.scan.StartScanSession
 import dev.edulpn.cardscanner.domain.sync.ResolveLocalizedPrintings
 import dev.edulpn.cardscanner.domain.sync.SyncCardData
@@ -73,7 +75,11 @@ import dev.edulpn.cardscanner.features.collection.ContainerViewModel
 import dev.edulpn.cardscanner.features.deck.DeckViewModel
 import dev.edulpn.cardscanner.features.deck.FillMissingViewModel
 import dev.edulpn.cardscanner.features.recovery.CollectionHealthViewModel
+import dev.edulpn.cardscanner.features.scan.ScanViewModel
 import dev.edulpn.cardscanner.features.search.CardSearchViewModel
+import dev.edulpn.cardscanner.platform.scan.CardScanner
+import dev.edulpn.cardscanner.recognition.CardRecognizer
+import dev.edulpn.cardscanner.recognition.trigger.CaptureTrigger
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -90,7 +96,12 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.ExperimentalTime
 
-data class AppConfig(val appVersion: String, val manifestUrl: String)
+data class AppConfig(
+    val appVersion: String,
+    val manifestUrl: String,
+    /** Debug builds keep every capture's picture and text, to make clue fixtures from (spec §11.2). */
+    val recordCaptures: Boolean = false,
+)
 
 object Qualifiers {
     val Io = named("io")
@@ -102,14 +113,22 @@ object Qualifiers {
 
     /** The one open connection to `collection.db`. */
     val CollectionDriver = named("collectionDriver")
+
+    /**
+     * The scan-session scope (spec §4.3): what lives exactly as long as one scan session. It holds the session's
+     * capture pipeline, its trigger state and its photos. The tray is the session's `ScanSession`, which the scan
+     * screen's ViewModel starts and holds for the same lifetime: starting it can fail with a message for the screen.
+     */
+    val ScanSession = named("scanSession")
 }
 
 /**
  * The composition root. Platform modules add: `HttpClientEngine`, `okio.FileSystem`, `okio.Path` named
  * [Qualifiers.CatalogDirectory] and [Qualifiers.BackupDirectory], `CatalogDriverFactory`, `CollectionDriverFactory`,
- * `NetworkStatus`, `BackupFolder` and `BackupDocuments`.
+ * `NetworkStatus`, `BackupFolder`, `BackupDocuments`, `CameraSource`, `TextReader`, `CaptureRecorder` and, in the
+ * [Qualifiers.ScanSession] scope, `ScanPhotos`.
  */
-fun appModules(config: AppConfig): List<Module> = listOf(domainModule, dataModule(config), featuresModule)
+fun appModules(config: AppConfig): List<Module> = listOf(domainModule, dataModule(config), scanModule, featuresModule)
 
 private val domainModule = module {
     single { CatalogFreshnessPolicy(priceRefreshInterval = 7.days, fallbackRefreshInterval = 7.days) }
@@ -139,6 +158,7 @@ private val domainModule = module {
 }
 
 private fun dataModule(config: AppConfig) = module {
+    single { config }
     single<CoroutineDispatcher>(Qualifiers.Io) { Dispatchers.IO }
     single<CoroutineDispatcher>(Qualifiers.Compute) { Dispatchers.Default }
     single { scryfallJson() }
@@ -186,6 +206,17 @@ private fun dataModule(config: AppConfig) = module {
     }
 }
 
+private val scanModule = module {
+    // One for the app: it holds the name matcher built from the catalog, which takes a moment to build.
+    single { CardRecognizer(catalog = get(), catalogVersion = get<CatalogDatabaseHolder>().version, compute = get(Qualifiers.Compute)) }
+    scope(Qualifiers.ScanSession) {
+        scoped { CaptureTrigger() } // not scopedOf: Koin's constructor DSL ignores the default thresholds
+        scoped<CardCapture> {
+            CardScanner(cameraSource = get(), textReader = get(), recognizer = get(), photos = get(), recorder = get(), trigger = get())
+        }
+    }
+}
+
 private val featuresModule = module {
     viewModelOf(::CatalogViewModel)
     viewModel { CardSearchViewModel(search = get(), debounce = 250.milliseconds) }
@@ -204,5 +235,27 @@ private val featuresModule = module {
     viewModel { (deckId: String) -> FillMissingViewModel(ContainerId(deckId), get(), get(), get()) }
     viewModel { (oracleId: String, contextContainerId: String?) ->
         CardViewModel(OracleId(oracleId), contextContainerId?.let(::ContainerId), get(), get(), get(), get(), get(), get(), get(), get())
+    }
+    // Each scan screen gets its own scan-session scope, closed when its ViewModel is cleared.
+    viewModel { (targetId: String, intent: String) ->
+        val session = getKoin().createScope(scopeId = get<IdGenerator>().next(), qualifier = Qualifiers.ScanSession)
+        try {
+            ScanViewModel(
+                targetId = ContainerId(targetId),
+                intent = ScanIntent.valueOf(intent),
+                startScanSession = get(),
+                capture = session.get(),
+                ledger = get(),
+                catalog = get(),
+                search = get(),
+                localizedPrintings = get(),
+                resolveLocalizedPrintings = get(),
+                sessionScope = AutoCloseable { session.close() },
+            )
+        } catch (e: Exception) {
+            // No ViewModel, so nothing would ever close the scope.
+            session.close()
+            throw e
+        }
     }
 }

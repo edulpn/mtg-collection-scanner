@@ -21,6 +21,7 @@ kotlin {
             api(projects.shared.domain)
             implementation(projects.shared.recognition)
             implementation(projects.shared.data)
+            implementation(projects.shared.platform)
             implementation(projects.shared.features)
             implementation(libs.koin.core)
             implementation(libs.koin.core.viewmodel)

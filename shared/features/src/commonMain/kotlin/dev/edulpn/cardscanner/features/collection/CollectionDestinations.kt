@@ -5,11 +5,13 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import dev.edulpn.cardscanner.domain.collection.ContainerId
+import dev.edulpn.cardscanner.domain.scan.ScanIntent
 import dev.edulpn.cardscanner.features.CardRoute
 import dev.edulpn.cardscanner.features.ContainerRoute
 import dev.edulpn.cardscanner.features.DeckRoute
 import dev.edulpn.cardscanner.features.HistoryRoute
 import dev.edulpn.cardscanner.features.NeedsAttentionRoute
+import dev.edulpn.cardscanner.features.ScanRoute
 import dev.edulpn.cardscanner.features.SearchRoute
 import dev.edulpn.cardscanner.features.SettingsRoute
 import org.koin.compose.viewmodel.koinViewModel
@@ -25,6 +27,7 @@ fun NavGraphBuilder.collectionDestinations(navController: NavController) {
             onOpenDeck = { navController.navigate(DeckRoute(it.value)) },
             onOpenCard = { oracleId, context -> navController.navigate(CardRoute(oracleId.value, context.value)) },
             onAddCards = { navController.navigate(SearchRoute(contextContainerId = it.value)) },
+            onScan = { navController.navigate(ScanRoute(it.value, ScanIntent.NEW_CARDS.name)) { launchSingleTop = true } },
             onOpenHistory = { navController.navigate(HistoryRoute) },
             onOpenSettings = { navController.navigate(SettingsRoute) },
             onOpenNeedsAttention = { navController.navigate(NeedsAttentionRoute) },

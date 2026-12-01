@@ -18,10 +18,12 @@ import dev.edulpn.cardscanner.domain.collection.ManageSlots
 import dev.edulpn.cardscanner.domain.collection.MoveCopies
 import dev.edulpn.cardscanner.domain.collection.RemoveCopies
 import dev.edulpn.cardscanner.domain.collection.ReturnToOrigin
+import dev.edulpn.cardscanner.domain.scan.CommitScan
+import dev.edulpn.cardscanner.domain.scan.StartScanSession
 import kotlin.time.ExperimentalTime
 
 /**
- * What a screen test drives: a ledger over an in-memory store, every M1a use case over it, and a fake catalog holding
+ * What a screen test drives: a ledger over an in-memory store, every M1a use case and scan sessions over it, and a fake catalog holding
  * [printings]. Copies, folders and slots made by the use cases get ids `id-1`, `id-2`, …; batches get `batch-1`, ….
  */
 class TestCollection(printings: List<Printing> = emptyList()) {
@@ -42,6 +44,8 @@ class TestCollection(printings: List<Printing> = emptyList()) {
     val containers = ManageContainers(ledger, clock, ids)
     val slots = ManageSlots(ledger, ids)
     val checkDeck = CheckDeck(ledger, catalog)
+    val commitScan = CommitScan(ledger, clock, ids)
+    val startScanSession = StartScanSession(ledger, catalog, commitScan, editCopy, ids)
 
     /** Commits [events] as one batch labelled "seed". */
     suspend fun seed(vararg events: CollectionEvent) {

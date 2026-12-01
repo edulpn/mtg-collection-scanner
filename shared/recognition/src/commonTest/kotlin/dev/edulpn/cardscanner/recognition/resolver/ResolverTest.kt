@@ -177,6 +177,23 @@ class ResolverTest {
     }
 
     @Test
+    fun aCardAndItsArtSeriesTwinAreToldApartByTheCollectorLineEvenWhenTheNameIsMisread() = runTest {
+        // Recorded: art printed over the name gave "The Tieorisrce Beleren"; the Art Series card has the same name.
+        val jace = aPrinting(90, name = "The Theorist, Jace Beleren", oracle = 90, setCode = "fra", collectorNumber = "363")
+        val jaceRegular = aPrinting(91, name = "The Theorist, Jace Beleren", oracle = 90, setCode = "fra", collectorNumber = "43")
+        val artCard = aPrinting(92, name = "The Theorist, Jace Beleren // The Theorist, Jace Beleren", oracle = 91, setCode = "afra", collectorNumber = "47", isArtSeries = true)
+        val names = listOf(CardName(jace.oracleId, jace.name), CardName(artCard.oracleId, artCard.name), CardName(artCard.oracleId, "The Theorist, Jace Beleren"))
+        val store = FakeCatalogStore(printings = listOf(jace, jaceRegular, artCard), names = names)
+        val reader = NameClueReader(TrigramNameMatcher(names))
+        val parser = CollectorLineParser(setOf(SetCode.of("fra"), SetCode.of("afra")))
+
+        val reading = Resolver(store).resolve(Clues(reader.read(TextReading("The Tieorisrce Beleren", 0.74)), parser.parse("MO363\nFRA EN MILES loHNSTON", 0.68)))
+
+        assertEquals(jace, reading.best?.printing)
+        assertTrue(reading.autoAccept)
+    }
+
+    @Test
     fun aTieByNameIsNotBrokenByTheCollectorLine() = runTest {
         val name = nameClue(ikoria to 0.722, ixalan to 0.722)
 
@@ -234,13 +251,55 @@ class ResolverTest {
     }
 
     @Test
-    fun theSetAloneAcceptsWhenTheCardHasOnePrintingInIt() = runTest {
-        assertTrue(resolve("Llanowar Elves", "DOM • EN").autoAccept)
+    fun aSetWithoutItsNumberNeverPicksAPrintingByItself() = runTest {
+        // Llanowar Elves has one printing in DOM, but one misread character makes a set code its sibling's.
+        val oneInTheSet = resolve("Llanowar Elves", "DOM • EN")
+        assertFalse(oneInTheSet.autoAccept)
+        assertEquals(FixtureCatalog.elves, oneInTheSet.best?.printing)
+        assertEquals(0.7, oneInTheSet.confidence, absoluteTolerance = 1e-9)
 
         val twoInTheSet = resolve("Invasion of Zendikar", "MOM • EN")
         assertFalse(twoInTheSet.autoAccept)
         assertEquals(0.7, twoInTheSet.confidence, absoluteTolerance = 1e-9)
         assertEquals(listOf(FixtureCatalog.invasion, FixtureCatalog.invasionShowcase), twoInTheSet.candidates.map { it.printing })
+    }
+
+    @Test
+    fun anArtistCreditReadAsASetCodeAcceptsNothing() = runTest {
+        // Only the artist's credit is legible. Credits are in small capitals, so "RAVEN" reads as the set RAV glued to
+        // EN, where Remand has one printing.
+        val remandRav = aPrinting(70, name = "Remand", oracle = 70, setCode = "rav", collectorNumber = "63", releasedAt = "2005-10-07")
+        val remandMm2 = aPrinting(71, name = "Remand", oracle = 70, setCode = "mm2", collectorNumber = "56", releasedAt = "2015-05-22")
+        val store = FakeCatalogStore(printings = listOf(remandRav, remandMm2), names = listOf(CardName(remandRav.oracleId, "Remand")))
+        val parser = CollectorLineParser(setOf(SetCode.of("rav"), SetCode.of("mm2")))
+        val reader = NameClueReader(TrigramNameMatcher(store.names))
+
+        val reading = Resolver(store).resolve(Clues(reader.read(TextReading("Remand", 0.9)), parser.parse("> RAVEN MIMURA", 0.9)))
+
+        assertEquals(remandRav, reading.best?.printing)
+        assertFalse(reading.autoAccept)
+    }
+
+    @Test
+    fun aCardPrintedOnceIsStillAcceptedWhenItsSetWasReadWithoutTheNumber() = runTest {
+        assertTrue(resolve("Aven Mindcensor Seer", "DOM • EN").autoAccept)
+    }
+
+    @Test
+    fun aNameOneLetterFromAnotherCardsIsNotAcceptedOnTheNameAlone() = runTest {
+        // Both cards were printed once. "Blight" misread as "Flight" is an exact name of the wrong card.
+        val flight = aPrinting(80, name = "Flight", oracle = 80, setCode = "lea", collectorNumber = "58", releasedAt = "1993-08-05")
+        val blight = aPrinting(81, name = "Blight", oracle = 81, setCode = "leg", collectorNumber = "89", releasedAt = "1994-06-01")
+        val seer = FixtureCatalog.seer
+        val store = FakeCatalogStore(printings = listOf(flight, blight, seer), names = listOf(flight, blight, seer).map { CardName(it.oracleId, it.name) })
+        val reader = NameClueReader(TrigramNameMatcher(store.names))
+
+        val short = Resolver(store).resolve(Clues(name = reader.read(TextReading("Flight", 0.9))))
+        assertEquals(flight, short.best?.printing)
+        assertFalse(short.autoAccept)
+
+        // A name with no such neighbour is accepted as before.
+        assertTrue(Resolver(store).resolve(Clues(name = reader.read(TextReading("Aven Mindcensor Seer", 0.9)))).autoAccept)
     }
 
     @Test
@@ -370,5 +429,56 @@ class ResolverTest {
         assertTrue(nameOnly.resolve(Clues(name = nameClue(FixtureCatalog.bolt2x2 to 1.0))).autoAccept)
         assertFalse(strict.resolve(Clues(name = nameClue(FixtureCatalog.bolt2x2 to 1.0), collector = collectorClue("2x2", "117"))).autoAccept)
         assertFailsWith<IllegalArgumentException> { Resolver.Config(nameWeight = 0.0, collectorWeight = 0.0) }
+    }
+
+    @Test
+    fun aNameThatWasNotPlacedIsNotAcceptedAlone() = runTest {
+        // Printed once and read exactly, but nothing showed the line is the card's name and not a flavour text's attribution.
+        val name = nameReader.read(TextReading("Aven Mindcensor Seer", 0.9))
+
+        val alone = resolver.resolve(Clues(name = name, placed = false))
+        assertFalse(alone.autoAccept)
+        assertEquals("dom/55", alone.best?.printing?.key)
+        // A collector line that names the same printing still confirms it.
+        assertTrue(resolver.resolve(Clues(name = name, collector = collectorClue("dom", "55"), placed = false)).autoAccept)
+    }
+
+    @Test
+    fun twoCardsCollectorLinesInThePictureAcceptNothing() = runTest {
+        val name = nameReader.read(TextReading("Aven Mindcensor Seer", 0.9))
+
+        val reading = resolver.resolve(Clues(name = name, collector = collectorClue("dom", "55"), crowded = true))
+
+        assertFalse(reading.autoAccept)
+        assertEquals("dom/55", reading.best?.printing?.key)
+    }
+
+    @Test
+    fun aNearTwinTheNameIndexKnowsOfBlocksTheNameAlone() = runTest {
+        // "Hex" isn't among the candidates: the index said it exists.
+        val vex = aPrinting(90, name = "Vex", oracle = 90, setCode = "inv", collectorNumber = "84", releasedAt = "2000-10-02")
+        val invasion = Resolver(FakeCatalogStore(printings = listOf(vex)))
+        val name = NameClue("Vex", listOf(NameCandidate(vex.oracleId, "Vex", 1.0)), 0.9)
+
+        assertTrue(invasion.resolve(Clues(name = name)).autoAccept)
+        assertFalse(invasion.resolve(Clues(name = name.copy(bestHasNearTwin = true))).autoAccept)
+    }
+
+    @Test
+    fun cardsThatShareANameDoNotCrowdOutAnotherNameTheTextCouldBe() = runTest {
+        // The card is Creativity, #238; its number was read as 237, which is Conviction. Conviction has two tokens
+        // of the same name, and the three of them must not fill every place the name's candidates have.
+        val conviction = aPrinting(91, name = "Conviction", oracle = 91, setCode = "cmm", collectorNumber = "237")
+        val tokenA = aPrinting(92, name = "Conviction", oracle = 92, setCode = "tcmm", collectorNumber = "1")
+        val tokenB = aPrinting(93, name = "Conviction", oracle = 93, setCode = "acmm", collectorNumber = "1")
+        val creativity = aPrinting(94, name = "Creativity", oracle = 94, setCode = "cmm", collectorNumber = "238")
+        val masters = Resolver(FakeCatalogStore(printings = listOf(conviction, tokenA, tokenB, creativity)))
+
+        val reading = masters.resolve(
+            Clues(name = nameClue(conviction to 0.8, tokenA to 0.8, tokenB to 0.8, creativity to 0.8), collector = collectorClue("cmm", "237")),
+        )
+
+        assertFalse(reading.autoAccept)
+        assertTrue(creativity in reading.candidates.map { it.printing })
     }
 }

@@ -7,7 +7,10 @@ import dev.edulpn.cardscanner.domain.catalog.PrintingId
 import dev.edulpn.cardscanner.domain.scan.ScanCandidate
 import dev.edulpn.cardscanner.domain.scan.ScanReading
 import dev.edulpn.cardscanner.recognition.clues.CollectorClue
+import dev.edulpn.cardscanner.recognition.clues.NameCandidate
 import dev.edulpn.cardscanner.recognition.clues.NameClue
+import dev.edulpn.cardscanner.recognition.names.NameNormalizer
+import dev.edulpn.cardscanner.recognition.names.osaDistance
 
 /**
  * Turns the clues read off one card into ranked printings (spec §5.6).
@@ -22,16 +25,19 @@ import dev.edulpn.cardscanner.recognition.clues.NameClue
  *   printing's card out**: sets number their cards alphabetically, so one misread digit usually names a neighbour with
  *   a similar name. The name picks a card out when it is the name's best card and either the name was read exactly
  *   (a tie then counts: cards that share a name, such as Unstable's variants, are told apart only by the collector
- *   line) or every other card the name could be scores clearly lower. Otherwise, and for a printing
+ *   line) or every other card the name could be scores clearly lower. A card that goes by the same name as the
+ *   line's card (an Art Series card, a token's twin) isn't another card the name could be. Otherwise, and for a printing
  *   that matches only the set or only the number, it is [Config.partialAgreement]. It is also 1.0 when the name is
- *   read exactly and this is the **only printing that fits** what was read: then there is nothing left for a
- *   collector line to tell apart. Not when the collector line names a printing of another card than the name's:
- *   then each has half support and both go to review.
+ *   read exactly and the card was **printed only once**: then there is nothing left for a collector line to tell
+ *   apart. Not when the collector line speaks against that printing, not when
+ *   another card's name is one character away, and not when the name wasn't found where a card's name is
+ *   ([Clues.placed]).
  *
- * So a card is accepted without asking in two cases: the collector line names a printing of the card the name picks
- * out, or the name is exact and only one printing fits. A name alone can't choose between a card's printings, and a
- * collector line alone may be one misread digit away from another card; both go to review with the best guesses
- * first.
+ * So a card is accepted without asking in two cases: the collector line's set and number name a printing of the card
+ * the name picks out, or the name is exact and the card has a single printing. A name alone can't choose between a
+ * card's printings, a set without its number or a number without its set can't either, and a collector line alone
+ * may be one misread digit away from another card; all of those go to review with the best guesses first. So does
+ * everything read off a picture that showed more than one card can ([Clues.crowded]).
  */
 class Resolver(
     private val catalog: CatalogStore,
@@ -75,7 +81,13 @@ class Resolver(
         val named: Printing? = collector?.let { clue ->
             if (clue.setCode != null && clue.collectorNumber != null) catalog.printingAt(clue.setCode, clue.collectorNumber) else null
         }
-        val nameScores: Map<OracleId, Double> = name?.candidates.orEmpty().take(config.maxNameCards).associate { it.oracleId to it.score }
+        // The best few names, with every card that goes by one of them: an Art Series card or a token shares its
+        // card's name, and must not take the place of another name the text could be.
+        val nameCards: List<NameCandidate> = name?.candidates.orEmpty().let { all ->
+            val considered = all.map { it.name }.distinct().take(config.maxNameCards)
+            all.filter { it.name in considered }
+        }
+        val nameScores: Map<OracleId, Double> = nameCards.associate { it.oracleId to it.score }
         val printingsByCard: Map<OracleId, List<Printing>> = nameScores.keys.associateWith { catalog.printingsOf(it) }
 
         val pool = LinkedHashMap<PrintingId, Printing>()
@@ -83,15 +95,18 @@ class Resolver(
         printingsByCard.values.forEach { printings -> printings.forEach { pool.getOrPut(it.id) { it } } }
         if (pool.isEmpty()) return ScanReading(emptyList(), 0.0, collector?.language, autoAccept = false)
 
-        val onlyFit = onlyPrintingThatFits(name, collector, named, printingsByCard)
+        val onlyFit = if (clues.placed) onlyPrintingThatFits(name, collector, named, printingsByCard) else null
         // The collector line's printing only counts as confirmed when the name picks its card out: it is the name's best
         // card, and either the name was read exactly or every other card the name could be trails clearly. Otherwise a
         // number one digit off could be naming a neighbour the name fits just as well.
         val namePicksNamedOut = named == null || name == null || run {
             val top = nameScores.values.maxOrNull() ?: 0.0
             val namedScore = nameScores[named.oracleId] ?: 0.0
-            namedScore == top && (top >= config.exactName ||
-                nameScores.all { (card, score) -> card == named.oracleId || score < top - config.nameMargin })
+            // A card that goes by the very same name (an Art Series card and the card it shows, a token and its twin)
+            // is no rival reading of the text: between those two only the collector line can tell, and it has.
+            val namedAs = name.candidates.firstOrNull { it.oracleId == named.oracleId }?.name
+            val rivals = nameCards.filter { it.oracleId != named.oracleId && it.name != namedAs }
+            namedScore == top && (top >= config.exactName || rivals.all { it.score < top - config.nameMargin })
         }
         val weightSum = config.nameWeight + config.collectorWeight
         val ranked = pool.values.map { printing ->
@@ -109,19 +124,22 @@ class Resolver(
 
         val candidates = withEveryCard(ranked)
         val confidence = candidates.first().score
-        return ScanReading(candidates, confidence, collector?.language, autoAccept = confidence >= config.autoAcceptThreshold)
+        return ScanReading(candidates, confidence, collector?.language, autoAccept = !clues.crowded && confidence >= config.autoAcceptThreshold)
     }
 
     /**
-     * When the name was read exactly: the card's one printing, or its one printing in the set that was read. Null
-     * when several fit, when the card isn't in the set that was read (then the clues contradict each other), or when
-     * the collector line (set and number) names a printing of another card than the name's: a name misread into a
-     * card that happens to have one printing in the set must not overrule a line that reads cleanly.
+     * When the name was read exactly and its card was printed only once: that printing. Then there is nothing for a
+     * collector line to tell apart. Null when the card has several printings, when the collector line speaks against
+     * the printing (it names a set the card isn't in, or a printing of another card: a name misread into a card
+     * that happens to be printed once must not overrule a line that reads cleanly), or when another card's name is
+     * one character away ("Flight" and "Blight"): then one misread letter is all that
+     * separates two cards, and nothing here would notice it. The name index is asked for such a neighbour
+     * ([NameClue.bestHasNearTwin]); the candidates are checked too, for clues built without one.
      *
-     * The number can't confirm a printing here. With the set, a number that named one of these printings is already
-     * the collector line's printing; without the set it proves nothing, because much-reprinted cards have printings
-     * a digit apart. It can only speak against: a number that is another printing's of the same card means the set
-     * was misread (a sibling set, such as one Commander year for another), so nothing fits.
+     * A set code read without its number confirms nothing, and neither does a number read without its set. A card
+     * with several printings in different sets has one printing in the set that was read, but one misread character
+     * turns a set code into its sibling (`C13` into `C18`), and much-reprinted cards sit in many sibling sets. Only a
+     * set and number that together name a printing can choose between a card's printings.
      */
     private fun onlyPrintingThatFits(
         name: NameClue?,
@@ -133,16 +151,14 @@ class Resolver(
         val top = candidates.firstOrNull() ?: return null
         if (top.score < config.exactName) return null
         if (candidates.size > 1 && candidates[1].score > top.score - config.nameMargin) return null
+        val topKey = NameNormalizer.matchKey(top.name)
+        if (name?.bestHasNearTwin == true || candidates.drop(1).any { osaDistance(topKey, NameNormalizer.matchKey(it.name)) <= 1 }) return null
         // A line that names a printing of another card than the name's is half support each, not a confirmation.
         if (named != null && named.oracleId != top.oracleId) return null
 
-        val printings = printingsByCard[top.oracleId].orEmpty()
-        val fitting = collector?.setCode?.let { set -> printings.filter { it.setCode == set } } ?: printings
-        val only = fitting.singleOrNull() ?: return null
-        val numberIsAnotherPrintings = collector?.collectorNumber?.let { number ->
-            only.collectorNumber != number && printings.any { it.collectorNumber == number }
-        } ?: false
-        return if (numberIsAnotherPrintings) null else only.id
+        val only = printingsByCard[top.oracleId].orEmpty().singleOrNull() ?: return null
+        if (collector?.setCode != null && collector.setCode != only.setCode) return null
+        return only.id
     }
 
     /**

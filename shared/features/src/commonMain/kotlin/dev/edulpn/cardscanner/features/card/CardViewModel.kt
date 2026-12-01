@@ -5,7 +5,10 @@ import androidx.lifecycle.viewModelScope
 import dev.edulpn.cardscanner.domain.catalog.CatalogStore
 import dev.edulpn.cardscanner.domain.catalog.Finish
 import dev.edulpn.cardscanner.domain.catalog.OracleId
+import dev.edulpn.cardscanner.domain.catalog.Language
+import dev.edulpn.cardscanner.domain.catalog.LocalizedPrintingStore
 import dev.edulpn.cardscanner.domain.catalog.Printing
+import dev.edulpn.cardscanner.domain.catalog.PrintingId
 import dev.edulpn.cardscanner.domain.collection.AddCopies
 import dev.edulpn.cardscanner.domain.collection.CollectionLedger
 import dev.edulpn.cardscanner.domain.collection.CollectionState
@@ -32,8 +35,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
-/** One owned copy and where it is. [printing] is null when the catalog no longer lists it. */
-data class CopyRow(val copy: Copy, val printing: Printing?, val location: Container)
+/**
+ * One owned copy and where it is. [printing] is null when the catalog no longer lists it. [printedName] is the name
+ * on the card when the copy is in another language than its catalog printing and Scryfall's printing in that
+ * language is known (spec §5.7).
+ */
+data class CopyRow(val copy: Copy, val printing: Printing?, val location: Container, val printedName: String? = null)
 
 data class CardScreenState(
     val oracleId: OracleId,
@@ -61,6 +68,7 @@ class CardViewModel(
     private val moveCopies: MoveCopies,
     private val removeCopies: RemoveCopies,
     private val slots: ManageSlots,
+    private val localizedPrintings: LocalizedPrintingStore,
 ) : ViewModel() {
     private val _state = MutableStateFlow<ViewState<CardScreenState>>(ViewState.Loading)
     val state: StateFlow<ViewState<CardScreenState>> = _state.asStateFlow()
@@ -123,11 +131,25 @@ class CardViewModel(
                 return@launch
             }
             combine(ledger.state.filterNotNull(), message) { collection, note -> collection to note }
-                .collect { (collection, note) -> _state.value = build(collection, printings, note) }
+                .collect { (collection, note) -> _state.value = build(collection, printings, printedNames(), note) }
         }
     }
 
-    private fun build(collection: CollectionState, printings: List<Printing>, note: String?): ViewState<CardScreenState> {
+    /** The names printed on cards in other languages, by printing and language. Without them the catalog's names show. */
+    private suspend fun printedNames(): Map<Pair<PrintingId, Language>, String> = try {
+        localizedPrintings.all().mapNotNull { stored -> stored.details?.let { (stored.printingId to stored.language) to it.name } }.toMap()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptyMap()
+    }
+
+    private fun build(
+        collection: CollectionState,
+        printings: List<Printing>,
+        printedNames: Map<Pair<PrintingId, Language>, String>,
+        note: String?,
+    ): ViewState<CardScreenState> {
         val copies = collection.copies.values.filter { it.oracleId == oracleId }.sortedBy { it.id.value }
         if (printings.isEmpty() && copies.isEmpty()) return ViewState.Empty
         val byId = printings.associateBy { it.id }
@@ -137,7 +159,9 @@ class CardViewModel(
                 oracleId = oracleId,
                 name = printings.firstOrNull()?.name ?: UNKNOWN_CARD,
                 printings = printings,
-                copies = copies.map { CopyRow(it, byId[it.printingId], collection.containers.getValue(it.containerId)) },
+                copies = copies.map { copy ->
+                    CopyRow(copy, byId[copy.printingId], collection.containers.getValue(copy.containerId), printedNames[copy.printingId to copy.language])
+                },
                 addTarget = context ?: Container.Unsorted,
                 deck = context as? Container.Deck,
                 targets = moveTargets(collection),

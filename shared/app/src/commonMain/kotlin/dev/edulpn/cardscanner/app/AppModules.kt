@@ -203,6 +203,6 @@ private val featuresModule = module {
     }
     viewModel { (deckId: String) -> FillMissingViewModel(ContainerId(deckId), get(), get(), get()) }
     viewModel { (oracleId: String, contextContainerId: String?) ->
-        CardViewModel(OracleId(oracleId), contextContainerId?.let(::ContainerId), get(), get(), get(), get(), get(), get(), get())
+        CardViewModel(OracleId(oracleId), contextContainerId?.let(::ContainerId), get(), get(), get(), get(), get(), get(), get(), get())
     }
 }

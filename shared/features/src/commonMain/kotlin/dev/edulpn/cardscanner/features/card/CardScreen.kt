@@ -46,6 +46,7 @@ import dev.edulpn.cardscanner.features.ui.ScreenMessage
 import dev.edulpn.cardscanner.features.ui.SectionHeader
 import dev.edulpn.cardscanner.features.ui.ViewState
 import dev.edulpn.cardscanner.features.ui.finishName
+import dev.edulpn.cardscanner.features.ui.languageName
 
 /** "Commander Masters #1 · 2023", the line that tells printings apart. */
 fun printingLabel(printing: Printing): String =
@@ -178,12 +179,20 @@ private fun AddCopyPanel(
     }
 }
 
+/** "Nonfoil · NM · German: Blitzschlag · in Unsorted". The language shows only when it isn't the printing's own. */
+fun copyDetails(row: CopyRow): String {
+    val language = row.copy.language.takeIf { it != row.printing?.language }?.let { language ->
+        languageName(language) + row.printedName?.let { ": $it" }.orEmpty()
+    }
+    return listOfNotNull(finishName(row.copy.finish), row.copy.condition.name, language, "in ${row.location.name}").joinToString(" · ")
+}
+
 @Composable
 private fun CopyRowItem(row: CopyRow, onEdit: () -> Unit, onMove: () -> Unit, onRemove: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     ListItem(
         headlineContent = { Text(row.printing?.let(::printingLabel) ?: "A printing Scryfall no longer lists") },
-        supportingContent = { Text("${finishName(row.copy.finish)} · ${row.copy.condition.name} · in ${row.location.name}") },
+        supportingContent = { Text(copyDetails(row)) },
         trailingContent = {
             Box {
                 TextButton(onClick = { menu = true }) { Text("Change") }

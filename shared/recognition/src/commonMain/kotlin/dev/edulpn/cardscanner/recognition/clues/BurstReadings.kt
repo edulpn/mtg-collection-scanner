@@ -21,3 +21,9 @@ fun CollectorLineParser.parse(readings: List<TextReading>): CollectorClue? {
     }
     return winner?.let { parse(it.text, it.confidence) }
 }
+
+/** The old-frame collector number most frames agree on. */
+fun CollectorLineParser.parseNumberOfTotal(readings: List<TextReading>): CollectorClue? {
+    val winner = TextAgreement.combine(readings) { text -> parseNumberOfTotal(text)?.collectorNumber?.value ?: text.trim().uppercase() }
+    return winner?.let { parseNumberOfTotal(it.text, it.confidence) }
+}

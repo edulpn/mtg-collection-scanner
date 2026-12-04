@@ -44,6 +44,18 @@ class NameClueReaderTest {
     }
 
     @Test
+    fun aManaCostReadAsOneWordIsDroppedToo() {
+        // Recorded from the owner's cards: three mana symbols came back as "3e0".
+        assertEquals(NameCandidate(oracle.getValue("Go for the Throat"), "Go for the Throat", 0.995), read("Go for the Throat 3e0")!!.candidates.first())
+        assertEquals(NameCandidate(oracle.getValue("Lightning Helix"), "Lightning Helix", 0.995), read("Lightning Helix 1UUU")!!.candidates.first())
+    }
+
+    @Test
+    fun aNumberThatBelongsToTheNameIsKept() {
+        assertEquals(1.0, read("Borrowing 100,000 Arrows")!!.candidates.first().score)
+    }
+
+    @Test
     fun aNameReadInFullBeatsItsOwnBeginning() {
         val clue = read("Fire // Ice")!!
 
@@ -102,5 +114,28 @@ class NameClueReaderTest {
         assertNull(read("  "))
         assertNull(read("Zzzzqqq Xxxxwww"))
         assertNull(read("12 //"))
+    }
+
+    @Test
+    fun aNameOneLetterFromAnotherCardsIsFlaggedEvenWhenThatCardIsNotACandidate() {
+        // Ten names begin with "Vex"; each ranks above "Hex", so the matcher's best few never include it.
+        val crowded = listOf("Vex", "Hex") + (1..10).map { "Vex${'a' + it}ing Devil" }
+        val vexes = NameClueReader(TrigramNameMatcher(crowded.mapIndexed { index, name -> CardName(oracleIdOf(index + 1), name) }))
+
+        val clue = vexes.read(TextReading("Vex", 0.9))!!
+
+        assertEquals("Vex", clue.candidates.first().name)
+        assertTrue(clue.candidates.none { it.name == "Hex" })
+        assertTrue(clue.bestHasNearTwin)
+    }
+
+    @Test
+    fun aNameWithNoNeighbourOneLetterAwayIsNotFlagged() {
+        assertEquals(false, read("Sol Ring")!!.bestHasNearTwin)
+        // "Forest Bear" starts with "Forest" but is five letters longer.
+        assertEquals(false, read("Forest")!!.bestHasNearTwin)
+        // The same name under two cards (a card and its Art Series twin) is no neighbour.
+        val twins = NameClueReader(TrigramNameMatcher(listOf(CardName(oracleIdOf(1), "Sol Ring"), CardName(oracleIdOf(2), "Sol Ring"))))
+        assertEquals(false, twins.read(TextReading("Sol Ring", 0.9))!!.bestHasNearTwin)
     }
 }

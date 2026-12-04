@@ -36,6 +36,17 @@ class TrigramNameMatcher(names: List<CardName>) {
             .map { (entry, score) -> Match(entry.oracleId, entry.name, score) }
     }
 
+    /**
+     * True when another card's name is one edit from [name]: a letter added, missing, changed, or swapped with the
+     * one next to it ("Flight" and "Blight", "Vex" and "Hex"). Every name is asked, not [match]'s best few: a short
+     * name has more names beginning with it than [match] returns, and those rank above a one-letter neighbour.
+     */
+    fun hasNameOneEditFrom(name: String): Boolean {
+        val key = NameNormalizer.matchKey(name)
+        if (key.isEmpty()) return false
+        return entries.any { it.key.length - key.length in -1..1 && it.key != key && osaDistance(key, it.key) <= 1 }
+    }
+
     private fun prefixCandidates(key: String): Set<Int> {
         var low = 0
         var high = sortedByKey.size

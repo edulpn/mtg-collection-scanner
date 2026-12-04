@@ -1,5 +1,10 @@
 package dev.edulpn.cardscanner.features.card
 
+import dev.edulpn.cardscanner.testing.testUuid
+import dev.edulpn.cardscanner.testing.InMemoryLocalizedPrintingStore
+import dev.edulpn.cardscanner.domain.catalog.PrintingId
+import dev.edulpn.cardscanner.domain.catalog.LocalizedPrinting
+import dev.edulpn.cardscanner.domain.catalog.Language
 import dev.edulpn.cardscanner.domain.catalog.Finish
 import dev.edulpn.cardscanner.domain.catalog.OracleId
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent.ContainerCreated
@@ -41,8 +46,10 @@ class CardViewModelTest {
     @AfterTest fun tearDown() = Dispatchers.resetMain()
 
     private fun viewModel(context: ContainerId? = null, oracleId: OracleId = sol.oracleId) = CardViewModel(
-        oracleId, context, app.ledger, app.catalog, app.addCopies, app.editCopy, app.moveCopies, app.removeCopies, app.slots,
+        oracleId, context, app.ledger, app.catalog, app.addCopies, app.editCopy, app.moveCopies, app.removeCopies, app.slots, localized,
     )
+
+    private val localized = InMemoryLocalizedPrintingStore()
 
     private fun loaded(vm: CardViewModel): CardScreenState = (vm.state.value as ViewState.Loaded).value
 
@@ -132,5 +139,30 @@ class CardViewModelTest {
         advanceUntilIdle()
 
         assertEquals(ViewState.Empty, vm.state.value)
+    }
+
+    @Test
+    fun aCopyInAnotherLanguageShowsTheNamePrintedOnIt() = runTest(dispatcher) {
+        val german = Language("de")
+        localized.put(LocalizedPrinting(sol.id, german, LocalizedPrinting.Details(PrintingId(testUuid(900)), "Sonnenring", null, null), app.clock.now()))
+        app.seed(CopyAdded(aCopy(1, printing = sol).copy(language = german)), CopyAdded(aCopy(2, printing = sol).copy(language = Language("ja"))), CopyAdded(aCopy(3, printing = sol)))
+
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        val (inGerman, inJapanese, inEnglish) = loaded(vm).copies
+        assertEquals("Sonnenring", inGerman.printedName)
+        assertEquals("Nonfoil · NM · German: Sonnenring · in Unsorted", copyDetails(inGerman))
+        assertEquals("Nonfoil · NM · Japanese · in Unsorted", copyDetails(inJapanese))
+        assertEquals("Nonfoil · NM · in Unsorted", copyDetails(inEnglish))
+    }
+
+    @Test
+    fun cardDetailsShowTheSavedNoteOfThatCopy() = runTest(dispatcher) {
+        app.seed(CopyAdded(aCopy(1, printing = sol).copy(condition = Condition.LP, notes = "M2b reviewed")))
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        assertEquals("Nonfoil · LP · in Unsorted\nM2b reviewed", copyDetails(loaded(vm).copies.single()))
     }
 }

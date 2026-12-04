@@ -42,7 +42,7 @@ class MoveAndReturnUiTest {
             TestHost {
                 ContainerScreen(
                     home,
-                    onOpenFolder = {}, onOpenDeck = {}, onOpenCard = { _, _ -> }, onAddCards = {},
+                    onOpenFolder = {}, onOpenDeck = {}, onOpenCard = { _, _ -> }, onAddCards = {}, onScan = {},
                     onOpenHistory = {}, onOpenSettings = {}, onOpenNeedsAttention = {}, onBack = null,
                 )
             }
@@ -70,7 +70,7 @@ class MoveAndReturnUiTest {
             TestHost {
                 ContainerScreen(
                     inBinder,
-                    onOpenFolder = {}, onOpenDeck = {}, onOpenCard = { _, _ -> }, onAddCards = {},
+                    onOpenFolder = {}, onOpenDeck = {}, onOpenCard = { _, _ -> }, onAddCards = {}, onScan = {},
                     onOpenHistory = {}, onOpenSettings = {}, onOpenNeedsAttention = {}, onBack = {},
                 )
             }

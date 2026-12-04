@@ -87,4 +87,54 @@ class UndoViewModelTest {
         vm.dismissed(shown(vm))
         assertEquals(ViewState.Empty, vm.state.value)
     }
+
+    @Test
+    fun whileMutedChangesMakeNoSnackAndTheOneShowingIsCleared() = runTest(dispatcher) {
+        val vm = UndoViewModel(ledger)
+        runCurrent()
+        ledger.commit("Before") { listOf(CopyAdded(aCopy(1))) }
+        runCurrent()
+
+        vm.mute(true)
+        assertEquals(ViewState.Empty, vm.state.value)
+        ledger.commit("During") { listOf(CopyAdded(aCopy(2))) }
+        runCurrent()
+
+        assertEquals(ViewState.Empty, vm.state.value)
+    }
+
+    @Test
+    fun unmutingShowsNothingFromTheMutedTimeAndLaterChangesShowAgain() = runTest(dispatcher) {
+        val vm = UndoViewModel(ledger)
+        runCurrent()
+        vm.mute(true)
+        ledger.commit("During") { listOf(CopyAdded(aCopy(1))) }
+        runCurrent()
+
+        vm.mute(false)
+        runCurrent()
+        assertEquals(ViewState.Empty, vm.state.value)
+
+        ledger.commit("After") { listOf(CopyAdded(aCopy(2))) }
+        runCurrent()
+        assertEquals("After", shown(vm).text)
+    }
+
+    @Test
+    fun aSecondScanScreenOpeningBeforeTheFirstHasGoneKeepsItMuted() = runTest(dispatcher) {
+        val vm = UndoViewModel(ledger)
+        runCurrent()
+        vm.mute(true) // the first screen
+        vm.mute(true) // the next one opens while the first fades out
+        vm.mute(false) // the first is gone
+
+        ledger.commit("During") { listOf(CopyAdded(aCopy(1))) }
+        runCurrent()
+        assertEquals(ViewState.Empty, vm.state.value)
+
+        vm.mute(false)
+        ledger.commit("After") { listOf(CopyAdded(aCopy(2))) }
+        runCurrent()
+        assertEquals("After", shown(vm).text)
+    }
 }

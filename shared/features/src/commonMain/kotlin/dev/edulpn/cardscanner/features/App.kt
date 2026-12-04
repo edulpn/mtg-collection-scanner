@@ -38,6 +38,9 @@ import dev.edulpn.cardscanner.features.deck.deckDestinations
 import dev.edulpn.cardscanner.features.recovery.CollectionGate
 import dev.edulpn.cardscanner.features.recovery.CollectionHealthViewModel
 import dev.edulpn.cardscanner.features.recovery.RecoveryScreen
+import dev.edulpn.cardscanner.features.scan.CameraHost
+import dev.edulpn.cardscanner.features.scan.LocalCameraHost
+import dev.edulpn.cardscanner.features.scan.scanDestinations
 import dev.edulpn.cardscanner.features.search.CardSearchScreen
 import dev.edulpn.cardscanner.features.settings.SettingsScreen
 import dev.edulpn.cardscanner.features.ui.LocalSnackbars
@@ -46,13 +49,17 @@ import org.koin.compose.viewmodel.koinViewModel
 
 /**
  * The whole app. [filePicker] is the host's document pickers (spec §4.1): the Android activity provides one over the
- * Storage Access Framework.
+ * Storage Access Framework. [cameraHost] is its camera permission and viewfinder.
  */
 @Composable
-fun App(filePicker: FilePicker) {
+fun App(filePicker: FilePicker, cameraHost: CameraHost) {
     MaterialTheme {
         val snackbars = remember { SnackbarHostState() }
-        CompositionLocalProvider(LocalSnackbars provides snackbars, LocalFilePicker provides filePicker) {
+        CompositionLocalProvider(
+            LocalSnackbars provides snackbars,
+            LocalFilePicker provides filePicker,
+            LocalCameraHost provides cameraHost,
+        ) {
             Box(Modifier.fillMaxSize()) {
                 val health = koinViewModel<CollectionHealthViewModel>()
                 val healthState by health.state.collectAsStateWithLifecycle()
@@ -61,6 +68,7 @@ fun App(filePicker: FilePicker) {
                     state = healthState,
                     recovery = { error -> RecoveryScreen(error, backupViewModel = koinViewModel(), onRetry = health::retry) },
                 ) {
+                    val undoViewModel = koinViewModel<UndoViewModel>()
                     val catalogViewModel = koinViewModel<CatalogViewModel>()
                     val catalogState by catalogViewModel.state.collectAsStateWithLifecycle()
                     CatalogGate(
@@ -68,9 +76,9 @@ fun App(filePicker: FilePicker) {
                         onDownload = catalogViewModel::downloadNow,
                         onRetry = catalogViewModel::retry,
                     ) { status ->
-                        AppNavHost(catalogStatus = status, onSyncNow = catalogViewModel::syncNow)
+                        AppNavHost(catalogStatus = status, onSyncNow = catalogViewModel::syncNow, onScanning = undoViewModel::mute)
                     }
-                    UndoSnackbar(viewModel = koinViewModel(), snackbars = snackbars)
+                    UndoSnackbar(viewModel = undoViewModel, snackbars = snackbars)
                 }
                 // Above bottom bars (selection bars, Fill), which are about 80 dp tall.
                 SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp))
@@ -96,7 +104,7 @@ private fun UndoSnackbar(viewModel: UndoViewModel, snackbars: SnackbarHostState)
 }
 
 @Composable
-private fun AppNavHost(catalogStatus: CatalogStatus, onSyncNow: () -> Unit) {
+private fun AppNavHost(catalogStatus: CatalogStatus, onSyncNow: () -> Unit, onScanning: (Boolean) -> Unit) {
     val navController = rememberNavController()
     NavHost(navController = navController, startDestination = ContainerRoute(ContainerId.UNSORTED.value)) {
         collectionDestinations(navController)
@@ -105,6 +113,7 @@ private fun AppNavHost(catalogStatus: CatalogStatus, onSyncNow: () -> Unit) {
         changesDestinations(navController)
         attentionDestinations(navController)
         backupDestinations(navController)
+        scanDestinations(navController, onScanning)
         composable<SearchRoute> { entry ->
             val route = entry.toRoute<SearchRoute>()
             CardSearchScreen(

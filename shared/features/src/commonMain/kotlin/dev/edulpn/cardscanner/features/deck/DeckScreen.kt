@@ -1,6 +1,7 @@
 package dev.edulpn.cardscanner.features.deck
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +41,7 @@ import dev.edulpn.cardscanner.domain.collection.ContainerId
 import dev.edulpn.cardscanner.domain.collection.FormatId
 import dev.edulpn.cardscanner.domain.collection.SlotId
 import dev.edulpn.cardscanner.domain.collection.SlotRow
+import dev.edulpn.cardscanner.domain.scan.ScanIntent
 import dev.edulpn.cardscanner.features.ui.CardImage
 import dev.edulpn.cardscanner.features.ui.CenteredMessage
 import dev.edulpn.cardscanner.features.ui.ChoicePicker
@@ -55,7 +57,7 @@ import dev.edulpn.cardscanner.features.ui.cardCount
 import dev.edulpn.cardscanner.features.ui.kindOf
 import dev.edulpn.cardscanner.features.ui.zoneName
 
-private enum class DeckDialog { DISMANTLE, SETTINGS, RENAME, DELETE, REMOVE_FROM_LIST }
+private enum class DeckDialog { SCAN, DISMANTLE, SETTINGS, RENAME, DELETE, REMOVE_FROM_LIST }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,6 +65,7 @@ fun DeckScreen(
     viewModel: DeckViewModel,
     onOpenCard: (OracleId) -> Unit,
     onAddCards: () -> Unit,
+    onScan: (ScanIntent) -> Unit,
     onFillMissing: () -> Unit,
     onOpenHistory: () -> Unit,
     onBack: () -> Unit,
@@ -80,6 +83,7 @@ fun DeckScreen(
                 navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
                 actions = {
                     if (loaded != null) {
+                        TextButton(onClick = { dialog = DeckDialog.SCAN }, modifier = Modifier.testTag("scan")) { Text("Scan") }
                         TextButton(onClick = onAddCards) { Text("Add cards") }
                         DeckMenu(onPick = { dialog = it }, onFillMissing = onFillMissing, onOpenHistory = onOpenHistory)
                     }
@@ -121,6 +125,13 @@ fun DeckScreen(
     }
     if (loaded != null) {
         when (dialog) {
+            DeckDialog.SCAN -> ScanIntentDialog(
+                onPick = { intent ->
+                    dialog = null
+                    onScan(intent)
+                },
+                onDismiss = { dialog = null },
+            )
             DeckDialog.DISMANTLE -> DismantleDialog(
                 deckName = loaded.deck.name,
                 folders = loaded.folders,
@@ -303,6 +314,31 @@ private fun DeckSettingsDialog(
             }
         },
         confirmButton = { TextButton(onClick = { onSave(format, home.id) }, modifier = Modifier.testTag("confirm")) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** "Scan into this deck" (spec §6.4): are the cards new to the app, or already in the collection? */
+@Composable
+private fun ScanIntentDialog(onPick: (ScanIntent) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Scan into this deck") },
+        text = {
+            Column {
+                ListItem(
+                    headlineContent = { Text("New cards") },
+                    supportingContent = { Text("Cards the app doesn't have yet. Each scan adds a copy to this deck.") },
+                    modifier = Modifier.clickable { onPick(ScanIntent.NEW_CARDS) }.testTag("scan-new"),
+                )
+                ListItem(
+                    headlineContent = { Text("Already logged") },
+                    supportingContent = { Text("Cards already in your collection. Each scan moves a copy into this deck.") },
+                    modifier = Modifier.clickable { onPick(ScanIntent.ALREADY_LOGGED) }.testTag("scan-logged"),
+                )
+            }
+        },
+        confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

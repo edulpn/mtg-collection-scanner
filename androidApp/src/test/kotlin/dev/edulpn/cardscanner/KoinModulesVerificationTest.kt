@@ -7,6 +7,7 @@ import dev.edulpn.cardscanner.app.androidPlatformModule
 import dev.edulpn.cardscanner.app.appModules
 import dev.edulpn.cardscanner.domain.catalog.OracleId
 import dev.edulpn.cardscanner.domain.collection.ContainerId
+import dev.edulpn.cardscanner.domain.scan.ScanIntent
 import io.ktor.client.HttpClientConfig
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonConfiguration
@@ -39,6 +40,8 @@ class KoinModulesVerificationTest {
                 ContainerId::class, OracleId::class, // navigation arguments, passed with parametersOf
                 JsonConfiguration::class, SerializersModule::class, // built inside scryfallJson()
                 WorkerParameters::class,             // passed by Koin's worker factory when WorkManager builds a worker
+                ScanIntent::class,                   // a navigation argument, like the ids above
+                AutoCloseable::class,                // the scan-session scope's close, passed to the scan ViewModel
             ),
         )
     }

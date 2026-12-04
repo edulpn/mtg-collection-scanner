@@ -72,7 +72,7 @@ val clueFixtures: List<ClueFixture> = listOf(
     ClueFixture("collector line glared out, card printed once", "Aven Mindcensor Seer", null, "dom/55", autoAccept = true),
     ClueFixture("collector line glared out, card printed many times", "Lightning Bolt", null, "2x2/117", autoAccept = false),
     ClueFixture("old frame: no collector line at all", "Lightning Bolt", "Illus. Christopher Rush", "2x2/117", autoAccept = false),
-    ClueFixture("number unreadable, one printing in the set", "Llanowar Elves", "DOM • EN ✎ Chris Rahn", "dom/168", autoAccept = true, language = "en"),
+    ClueFixture("number unreadable, one printing in the set: the set alone confirms nothing", "Llanowar Elves", "DOM • EN ✎ Chris Rahn", "dom/168", autoAccept = false, language = "en"),
     ClueFixture("number unreadable, two printings in the set", "Invasion of Zendikar", "MOM • EN ✎ Someone", "mom/194", autoAccept = false, language = "en"),
     ClueFixture("set unreadable: the number puts its printing first, for review", "Llanowar Elves", "314/280 C", "m19/314", autoAccept = false),
     ClueFixture("collector line says another card than the name", "Lightning Helix", "168/269 C\nDOM • EN", "2x2/240", autoAccept = false, language = "en"),
@@ -82,7 +82,7 @@ val clueFixtures: List<ClueFixture> = listOf(
     ClueFixture("the name fits a card that isn't in the set that was read", "Aven Mindcensor Seer", "MOM • EN", "dom/55", autoAccept = false, language = "en"),
     ClueFixture("only half the name", "Lightning", null, "soi/170", autoAccept = false),
     ClueFixture("a split card read in full", "Fire // Ice", "290/303 U\nMH2 • EN", "mh2/290", autoAccept = true, language = "en"),
-    ClueFixture("a collector line the catalog doesn't know, name clean", "Llanowar Elves", "999/999 C\nDOM • EN", "dom/168", autoAccept = true, language = "en"),
+    ClueFixture("a number the set doesn't have, name clean", "Llanowar Elves", "999/999 C\nDOM • EN", "dom/168", autoAccept = false, language = "en"),
     ClueFixture("nothing legible", null, null, null, autoAccept = false),
     ClueFixture("text that is no card", "Zzzzqqq Xxxxwww", "™ & © Wizards", null, autoAccept = false),
 )

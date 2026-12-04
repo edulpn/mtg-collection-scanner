@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.edulpn.cardscanner.domain.catalog.OracleId
@@ -55,6 +56,7 @@ fun ContainerScreen(
     onOpenDeck: (ContainerId) -> Unit,
     onOpenCard: (OracleId, ContainerId) -> Unit,
     onAddCards: (ContainerId) -> Unit,
+    onScan: (ContainerId) -> Unit,
     onOpenHistory: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenNeedsAttention: () -> Unit,
@@ -73,6 +75,7 @@ fun ContainerScreen(
                 navigationIcon = { if (onBack != null) TextButton(onClick = onBack) { Text("Back") } },
                 actions = {
                     if (loaded != null) {
+                        TextButton(onClick = { onScan(loaded.container.id) }, modifier = Modifier.testTag("scan")) { Text("Scan") }
                         TextButton(onClick = { onAddCards(loaded.container.id) }) { Text("Add cards") }
                         ContainerMenu(
                             isFolder = loaded.container is Container.Folder,

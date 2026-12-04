@@ -131,6 +131,19 @@ class SqlCollectionStoreTest {
     }
 
     @Test
+    fun aFailedReplacementRollsBackBothTheOriginalCopyAndItsUndoMarker() = runTest {
+        val original = ledger.commit("Add Sol Ring") { listOf(CopyAdded(looseSol)) }!!
+        val undo = Batch(BatchId("undo"), "Undo: Add Sol Ring", clock.now, listOf(CopyRemoved(looseSol)), undoesBatchId = original.id)
+        val wrongId = Batch(original.id, "Add Lightning Bolt", clock.now, listOf(CopyAdded(looseSol.copy(printingId = bolt.id, oracleId = bolt.oracleId))))
+        val history = store.history(limit = 10)
+
+        assertFails { store.commitAtomically(listOf(undo, wrongId)) }
+
+        assertEquals(mapOf(looseSol.id to looseSol), reopened().load().copies)
+        assertEquals(history, reopened().history(limit = 10))
+    }
+
+    @Test
     fun aChangeFromANewerVersionIsListedButCannotBeUndone() = runTest {
         ledger.commit("Add") { listOf(CopyAdded(looseSol)) }
         val queries = database.collectionQueries

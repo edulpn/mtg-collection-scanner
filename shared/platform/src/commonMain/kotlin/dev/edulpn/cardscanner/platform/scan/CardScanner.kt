@@ -12,9 +12,11 @@ import dev.edulpn.cardscanner.recognition.CardRecognizer
 import dev.edulpn.cardscanner.recognition.regions.TextLine
 import dev.edulpn.cardscanner.recognition.trigger.CaptureTrigger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.time.TimeSource
 
 /**
@@ -57,12 +59,19 @@ class CardScanner(
             // From here on nothing fails the capture (spec §11.1): the picture exists, so the card gets a tray item.
             val photo = quietly { photos.save(image) }
             val lines: List<TextLine> = quietly { textReader.read(image) }.orEmpty()
-            val recognition = quietly { recognizer.recognize(listOf(lines)) } ?: CardRecognizer.Recognition(ScanReading.UNREADABLE, null)
+            val result = quietly { recognizer.recognize(listOf(lines)) } ?: CardRecognizer.Recognition(ScanReading.UNREADABLE, null)
+            val recognition = if (photo == null && result.reading.autoAccept) {
+                result.copy(reading = result.reading.copy(autoAccept = false))
+            } else {
+                result
+            }
             quietly { recorder.record(image, lines, recognition) }
             return CapturedCard(recognition.reading, photo)
         } finally {
             // Always, or the trigger would stay in its capture state and the shutter would stop working.
-            triggerLock.withLock { trigger.onCaptureFinished(start.elapsedNow().inWholeMilliseconds) }
+            withContext(NonCancellable) {
+                triggerLock.withLock { trigger.onCaptureFinished(start.elapsedNow().inWholeMilliseconds) }
+            }
         }
     }
 

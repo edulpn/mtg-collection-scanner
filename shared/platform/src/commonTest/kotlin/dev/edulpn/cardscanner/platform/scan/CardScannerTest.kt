@@ -17,6 +17,7 @@ import dev.edulpn.cardscanner.testing.FakeCatalogStore
 import dev.edulpn.cardscanner.testing.aPrinting
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -25,6 +26,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -134,6 +136,8 @@ class CardScannerTest {
 
         assertNull(captured.photo)
         assertEquals(sol.id, captured.reading.best?.printing?.id)
+        assertFalse(captured.reading.autoAccept)
+        assertEquals(listOf(captured.reading), recorder.readings)
     }
 
     @Test
@@ -178,5 +182,20 @@ class CardScannerTest {
         camera.gate!!.complete(Unit)
         assertEquals(sol.id, first.await()!!.reading.best?.printing?.id)
         assertEquals(1, camera.areas.size)
+    }
+
+    @Test
+    fun cancellingACaptureLeavesTheShutterAvailable() = runTest {
+        val scanner = scanner()
+        camera.gate = CompletableDeferred()
+        val first = async { scanner.capture() }
+        runCurrent()
+        assertEquals(1, camera.areas.size)
+
+        first.cancelAndJoin()
+        camera.gate = null
+
+        assertEquals(sol.id, scanner.capture()?.reading?.best?.printing?.id)
+        assertEquals(2, camera.areas.size)
     }
 }

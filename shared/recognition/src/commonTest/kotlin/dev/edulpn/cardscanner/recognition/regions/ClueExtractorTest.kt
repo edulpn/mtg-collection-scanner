@@ -53,16 +53,27 @@ class ClueExtractorTest {
 
     @Test
     fun aClippedCardBackIsUnreadableEvenWhenItsMarkResemblesACardName() {
-        val library = listOf(CardName(oracleIdOf(20), "Dahar Master"))
+        val library = listOf(
+            CardName(oracleIdOf(20), "Dahar Master"),
+            CardName(oracleIdOf(21), "Alluring Suitor"),
+            CardName(oracleIdOf(21), "Deadly Dancer"),
+        )
         val extractor = ClueExtractor(NameClueReader(TrigramNameMatcher(library)), CollectorLineParser(emptySet()))
-        val photographedBack = listOf(
+        val firstCapture = listOf(
             line("GIC", 0.748, 0.325, 0.933, 0.407, 0.44),
             line("TM", 0.897, 0.397, 0.923, 0.412, 0.47),
             line("The Gathering\"", 0.676, 0.403, 0.906, 0.426, 0.80),
             line("DECKMASCER", 0.518, 0.723, 0.856, 0.750, 0.55),
         )
+        val secondCapture = listOf(
+            line("GIC", 0.736, 0.330, 0.910, 0.406, 0.36),
+            line("IM", 0.897, 0.396, 0.923, 0.414, 0.48),
+            line("The Gathering", 0.675, 0.403, 0.896, 0.426, 0.86),
+            line("DECKODASCER", 0.524, 0.722, 0.864, 0.751, 0.50),
+        )
 
-        assertNull(extractor.extract(listOf(photographedBack)))
+        assertNull(extractor.extract(listOf(firstCapture)))
+        assertNull(extractor.extract(listOf(secondCapture)))
     }
 
     @Test

@@ -12,6 +12,7 @@ import dev.edulpn.cardscanner.recognition.image.Region
 import dev.edulpn.cardscanner.recognition.names.NameNormalizer
 import dev.edulpn.cardscanner.recognition.names.osaDistance
 import dev.edulpn.cardscanner.recognition.resolver.Clues
+import kotlin.math.abs
 
 /**
  * Reads the clues off a card's text (spec §5.2, §5.5). The text reader read the whole picture; this decides which
@@ -87,12 +88,17 @@ class ClueExtractor(
 
     /** The logo and Deckmaster mark are enough to identify a card back when there is no other text. */
     private fun showsOnlyCardBackBranding(lines: List<TextLine>): Boolean {
-        val text = lines.map { NameNormalizer.normalize(it.text).replace(" ", "") }.filter { it.isNotEmpty() }
-        if (text.none { it in GATHERING_LOGO }) return false
-        val mark = text.filterNot { word ->
-            word in GATHERING_LOGO || word == "tm" || (word.length in 3..7 && osaDistance(word, "magic") <= 2)
-        }.singleOrNull() ?: return false
-        return mark.startsWith("deck") && mark.length in 8..13 && osaDistance(mark, "deckmaster") <= 3
+        val labels = lines.map { it to NameNormalizer.normalize(it.text).replace(" ", "") }.filter { it.second.isNotEmpty() }
+        val logo = labels.firstOrNull { (_, text) -> text in GATHERING_LOGO }?.first ?: return false
+        val mark = labels.singleOrNull { (_, text) ->
+            text.startsWith("deck") && text.length in 8..13 && osaDistance(text, "deckmaster") <= 4
+        }?.first ?: return false
+        val gap = abs(logo.box.bottom - mark.box.bottom)
+        // The two marks are far apart. Allow short logo and trademark fragments near the Gathering line.
+        return gap >= 0.12 && labels.all { (line, text) ->
+            line === logo || line === mark ||
+                (text.length <= 7 && text.all(Char::isLetter) && abs(line.box.bottom - logo.box.bottom) < gap / 2)
+        }
     }
 
     /**

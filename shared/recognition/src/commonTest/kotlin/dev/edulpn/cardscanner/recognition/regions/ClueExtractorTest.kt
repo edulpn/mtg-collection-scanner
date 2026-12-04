@@ -52,6 +52,20 @@ class ClueExtractorTest {
     }
 
     @Test
+    fun aClippedCardBackIsUnreadableEvenWhenItsMarkResemblesACardName() {
+        val library = listOf(CardName(oracleIdOf(20), "Dahar Master"))
+        val extractor = ClueExtractor(NameClueReader(TrigramNameMatcher(library)), CollectorLineParser(emptySet()))
+        val photographedBack = listOf(
+            line("GIC", 0.748, 0.325, 0.933, 0.407, 0.44),
+            line("TM", 0.897, 0.397, 0.923, 0.412, 0.47),
+            line("The Gathering\"", 0.676, 0.403, 0.906, 0.426, 0.80),
+            line("DECKMASCER", 0.518, 0.723, 0.856, 0.750, 0.55),
+        )
+
+        assertNull(extractor.extract(listOf(photographedBack)))
+    }
+
+    @Test
     fun theCopyrightLineOnTheRightIsNotPartOfTheCollectorLine() {
         // Without the number line, the only number on the card is the copyright year.
         val extraction = assertNotNull(extractor.extract(listOf(solRing.filterNot { it.text == "U 0263" })))

@@ -89,7 +89,9 @@ class ClueExtractor(
     private fun showsOnlyCardBackBranding(lines: List<TextLine>): Boolean {
         val text = lines.map { NameNormalizer.normalize(it.text).replace(" ", "") }.filter { it.isNotEmpty() }
         if (text.none { it in GATHERING_LOGO }) return false
-        val mark = text.filterNot { it == "magic" || it in GATHERING_LOGO }.singleOrNull() ?: return false
+        val mark = text.filterNot { word ->
+            word in GATHERING_LOGO || word == "tm" || (word.length in 3..7 && osaDistance(word, "magic") <= 2)
+        }.singleOrNull() ?: return false
         return mark.startsWith("deck") && mark.length in 8..13 && osaDistance(mark, "deckmaster") <= 3
     }
 

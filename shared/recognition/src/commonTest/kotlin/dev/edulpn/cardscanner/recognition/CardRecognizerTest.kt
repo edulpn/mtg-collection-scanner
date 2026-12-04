@@ -1,6 +1,9 @@
 package dev.edulpn.cardscanner.recognition
 
 import dev.edulpn.cardscanner.domain.catalog.CardName
+import dev.edulpn.cardscanner.domain.catalog.CatalogStore
+import dev.edulpn.cardscanner.domain.catalog.OracleId
+import dev.edulpn.cardscanner.domain.catalog.Printing
 import dev.edulpn.cardscanner.domain.scan.ScanReading
 import dev.edulpn.cardscanner.recognition.image.Region
 import dev.edulpn.cardscanner.recognition.regions.TextLine
@@ -12,6 +15,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -53,6 +57,32 @@ class CardRecognizerTest {
     @Test
     fun textThatIsNoCardIsUnreadable() = runTest {
         assertEquals(ScanReading.UNREADABLE, recognizer().recognize(listOf(emptyList())).reading)
+    }
+
+    @Test
+    fun catalogSwapDuringPrintingLookupRequiresReview() = runTest {
+        val reprint = aPrinting(3, name = sol.name, oracle = 1, setCode = "c22", collectorNumber = "258")
+        val swappingCatalog = object : CatalogStore by catalog {
+            override suspend fun printingsOf(oracleId: OracleId): List<Printing> {
+                val printings = catalog.printingsOf(oracleId)
+                catalog.printings = listOf(sol, reprint)
+                version.value = 2L
+                return printings
+            }
+        }
+        val recognizer = CardRecognizer(swappingCatalog, version, StandardTestDispatcher(testScheduler))
+        val frames = listOf(
+            listOf(
+                TextLine(sol.name, Region(0.15, 0.13, 0.5, 0.16), 0.9),
+                TextLine("Artifact", Region(0.15, 0.55, 0.3, 0.58), 0.9),
+                TextLine("C21 • EN", Region(0.13, 0.88, 0.3, 0.895), 0.9),
+            ),
+        )
+
+        val recognition = recognizer.recognize(frames)
+
+        assertEquals(sol, recognition.reading.best?.printing)
+        assertFalse(recognition.reading.autoAccept)
     }
 
     @Test

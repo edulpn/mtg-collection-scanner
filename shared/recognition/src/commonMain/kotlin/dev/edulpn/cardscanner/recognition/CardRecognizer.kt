@@ -33,12 +33,15 @@ class CardRecognizer(
 
     /**
      * [frames] holds the text lines of each frame of one capture. With no catalog installed, or nothing legible,
-     * the reading is [ScanReading.UNREADABLE].
+     * the reading is [ScanReading.UNREADABLE]. A catalog swap during recognition sends the candidates to review.
      */
     suspend fun recognize(frames: List<List<TextLine>>): Recognition {
+        val version = catalogVersion.value
         val extractor = extractor() ?: return Recognition(ScanReading.UNREADABLE, null)
         val extraction = withContext(compute) { extractor.extract(frames) } ?: return Recognition(ScanReading.UNREADABLE, null)
-        return Recognition(resolver.resolve(extraction.clues), extraction)
+        val resolved = resolver.resolve(extraction.clues)
+        val reading = if (version == catalogVersion.value) resolved else resolved.copy(autoAccept = false)
+        return Recognition(reading, extraction)
     }
 
     /** Builds the matcher now, so the first capture doesn't wait for it. */

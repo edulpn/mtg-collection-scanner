@@ -41,7 +41,7 @@ class RecordedCapturesTest {
         val wronglyAccepted = recordedCaptures.filter { capture ->
             val reading = extractor.extract(listOf(capture.lines))?.let { resolver.resolve(it.clues) }
             val best = reading?.best?.printing?.let { "${it.setCode.value}/${it.collectorNumber.value}" }
-            reading?.autoAccept == true && best != capture.expected
+            reading?.autoAccept == true && best != capture.actualPrinting
         }
 
         assertEquals(emptyList(), wronglyAccepted.map { it.description })
@@ -89,7 +89,7 @@ class RecordedCapturesTest {
         val bottom = capture.lines.maxOf { it.box.bottom }
         val left = capture.lines.minOf { it.box.left }
         val right = capture.lines.maxOf { it.box.right }
-        val card = RecordedCatalog.printings.firstOrNull { "${it.setCode.value}/${it.collectorNumber.value}" == capture.expected }
+        val card = RecordedCatalog.printings.firstOrNull { "${it.setCode.value}/${it.collectorNumber.value}" == capture.actualPrinting }
         val siblings = RecordedCatalog.printings.filter { it.oracleId == card?.oracleId && it.id != card?.id && it.collectorNumber.value.all(Char::isDigit) }
         val added = mutableListOf<Pair<String, List<TextLine>>>()
         for (gap in listOf(0.005, 0.01, 0.02, 0.03, 0.04, 0.06, 0.08, 0.10, 0.15, 0.20)) {
@@ -134,7 +134,7 @@ class RecordedCapturesTest {
             neighbours(capture).mapNotNull { (what, lines) ->
                 val reading = extractor.extract(listOf(capture.lines + lines))?.let { resolver.resolve(it.clues) }
                 val best = reading?.best?.printing?.let { "${it.setCode.value}/${it.collectorNumber.value}" }
-                "${capture.description.take(40)}… with $what: $best".takeIf { reading?.autoAccept == true && best != capture.expected }
+                "${capture.description.take(40)}… with $what: $best".takeIf { reading?.autoAccept == true && best != capture.actualPrinting }
             }
         }
 

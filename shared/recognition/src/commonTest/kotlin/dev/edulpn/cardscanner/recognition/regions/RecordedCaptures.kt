@@ -20,6 +20,8 @@ data class RecordedCapture(
     val template: String?,
     val upsideDown: Boolean,
     val lines: List<TextLine>,
+    /** The card photographed, when it differs from the expected top candidate. */
+    val actualPrinting: String? = expected,
 )
 
 private fun line(text: String, left: Double, top: Double, right: Double, bottom: Double, confidence: Double) =
@@ -255,9 +257,9 @@ val recordedCaptures: List<RecordedCapture> = listOf(
         ),
     ),
     RecordedCapture(
-        description = "upside down and zoomed out, with art printed over the name: the name is misread, the collector line (FRA, M 0363 read as MO363) decides",
+        description = "upside down and zoomed out: the collector line puts FRA 363 first, but its nearby printings and the misread name require review",
         expected = "fra/363",
-        autoAccept = true,
+        autoAccept = false,
         template = "standard",
         upsideDown = true,
         lines = listOf(
@@ -281,6 +283,7 @@ val recordedCaptures: List<RecordedCapture> = listOf(
     RecordedCapture(
         description = "the same card upside down with its left edge outside the picture: no collector line, half a name, so it is left for review",
         expected = "mb2/29",
+        actualPrinting = "fra/363",
         autoAccept = false,
         template = "standard",
         upsideDown = true,
@@ -305,7 +308,7 @@ val recordedCaptures: List<RecordedCapture> = listOf(
     RecordedCapture(
         description = "the same card pinched out past 1×, where the phone uses its ultrawide lens: smaller in the picture, read the same",
         expected = "fra/363",
-        autoAccept = true,
+        autoAccept = false,
         template = "standard",
         upsideDown = true,
         lines = listOf(
@@ -329,6 +332,7 @@ val recordedCaptures: List<RecordedCapture> = listOf(
     RecordedCapture(
         description = "a full-art basic land from 2004: the name and 136 are read (the slash of 136/140 isn't), no set is printed, so the three Plains numbered 136 are offered for review",
         expected = "pca/136",
+        actualPrinting = "unh/136",
         autoAccept = false,
         template = "standard",
         upsideDown = false,

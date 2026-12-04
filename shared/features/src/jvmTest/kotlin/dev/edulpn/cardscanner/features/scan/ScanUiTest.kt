@@ -346,6 +346,30 @@ class ScanUiTest {
     }
 
     @Test
+    fun switchingCardsClosesThePreviousCopysOptions() = runComposeUiTest {
+        val vm = viewModel()
+        camera.next(sure(sol), sure(bolt))
+        show(vm)
+        scan()
+        waitUntil(timeoutMillis = 5_000) { cards(vm).size == 1 && !(vm.state.value as ViewState.Loaded).value.capturing }
+        scan()
+        waitUntil(timeoutMillis = 5_000) { cards(vm).size == 2 && !(vm.state.value as ViewState.Loaded).value.capturing }
+        val (boltItem, solItem) = cards(vm).map { it.item.id }
+        runOnUiThread { vm.open(solItem) }
+        waitUntilExactlyOneExists(hasTestTag("more-options"), timeoutMillis = 5_000)
+        onNodeWithTag("more-options").performScrollTo().performClick()
+        waitUntilExactlyOneExists(hasTestTag("notes"), timeoutMillis = 5_000)
+        onNodeWithTag("notes").performScrollTo().performTextInput("Sol Ring only")
+
+        runOnUiThread { vm.open(boltItem) }
+
+        waitUntil(timeoutMillis = 5_000) { (vm.state.value as ViewState.Loaded).value.open?.card?.item?.id == boltItem }
+        waitForIdle()
+        onNodeWithTag("notes").assertDoesNotExist()
+        assertTrue(runBlocking { app.state() }.copies.values.all { it.notes.isEmpty() })
+    }
+
+    @Test
     fun undoLastTakesTheCommittedCardsBackOut() = runComposeUiTest {
         val vm = viewModel()
         camera.next(sure(sol), sure(bolt))
@@ -360,6 +384,29 @@ class ScanUiTest {
         onNodeWithTag("undo-1").performClick()
 
         waitUntil(timeoutMillis = 5_000) { runBlocking { app.state() }.copies.size == 1 }
+        assertEquals(listOf(sol.id), runBlocking { app.state() }.copies.values.map { it.printingId })
+    }
+
+    @Test
+    fun repeatingOneUndoLastChoiceBeforeRecompositionUndoesOnlyOnce() = runComposeUiTest {
+        val vm = viewModel()
+        camera.next(sure(sol), sure(bolt))
+        show(vm)
+        scan()
+        waitUntil(timeoutMillis = 5_000) { cards(vm).size == 1 && !(vm.state.value as ViewState.Loaded).value.capturing }
+        scan()
+        waitUntil(timeoutMillis = 5_000) { cards(vm).size == 2 && !(vm.state.value as ViewState.Loaded).value.capturing }
+        onNodeWithTag("undo-last").performClick()
+        waitUntilExactlyOneExists(hasTestTag("undo-1"), timeoutMillis = 5_000)
+        val undo = onNodeWithTag("undo-1").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+
+        runOnUiThread {
+            undo()
+            undo()
+        }
+
+        waitUntil(timeoutMillis = 5_000) { cards(vm).size < 2 }
+        waitForIdle()
         assertEquals(listOf(sol.id), runBlocking { app.state() }.copies.values.map { it.printingId })
     }
 

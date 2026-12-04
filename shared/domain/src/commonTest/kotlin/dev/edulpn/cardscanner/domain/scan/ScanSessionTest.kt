@@ -673,6 +673,37 @@ class ScanSessionTest {
     }
 
     @Test
+    fun aSecondOffListAnswerDoesNotChangeWhereLaterCardsGo() = runTest {
+        seed(ContainerCreated(binder), ContainerCreated(deck), SlotAdded(aSlot(1, deck.id, sol.oracleId)))
+        val session = start(deck.id, ScanIntent.NEW_CARDS)
+        session.add(sure(bolt))
+
+        session.answerOffList(OffListChoice.SEND_HOME)
+        session.answerOffList(OffListChoice.ADD_TO_MAIN)
+        val later = session.add(sure(bolt))
+
+        assertEquals(binder.id, later.containerId)
+        assertEquals(OffListChoice.SEND_HOME, session.state.value.offListChoice)
+    }
+
+    @Test
+    fun hidingTheFirstCopyFromTheTrayDoesNotLetItStandForASecondCard() = runTest {
+        val owned = aCopy(1, printing = bolt, containerId = binder.id)
+        seed(ContainerCreated(binder), ContainerCreated(deck), SlotAdded(aSlot(1, deck.id, sol.oracleId)), CopyAdded(owned))
+        val session = start(deck.id, ScanIntent.ALREADY_LOGGED)
+        session.answerOffList(OffListChoice.SEND_HOME)
+        val first = session.add(sure(bolt))
+        assertEquals(TrayStatus.ALREADY_THERE, first.status)
+
+        session.forget(first.id)
+        val second = session.add(sure(bolt))
+
+        assertEquals(TrayStatus.ADDED_AS_NEW, second.status)
+        assertEquals(2, copies().size)
+        assertEquals(owned, copies()[owned.id])
+    }
+
+    @Test
     fun cardsNotOnTheListCanJoinTheMainZoneInstead() = runTest {
         seed(ContainerCreated(binder), ContainerCreated(deck), SlotAdded(aSlot(1, deck.id, sol.oracleId)))
         val session = start(deck.id, ScanIntent.NEW_CARDS)

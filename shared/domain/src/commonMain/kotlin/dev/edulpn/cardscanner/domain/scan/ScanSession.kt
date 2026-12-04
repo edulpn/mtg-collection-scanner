@@ -72,6 +72,7 @@ class ScanSession internal constructor(
     val state: StateFlow<ScanSessionState> = _state.asStateFlow()
     // Saved details of session-created copies that have been undone and still need a replacement.
     private val pendingCorrections = mutableMapOf<TrayItemId, Copy>()
+    private val forgottenCopies = mutableSetOf<CopyId>()
 
     /**
      * Takes one recognized card. A sure reading is committed at once; anything else waits in the tray as needs
@@ -166,6 +167,7 @@ class ScanSession internal constructor(
      * session, starting with the ones that were waiting for it, oldest first.
      */
     suspend fun answerOffList(choice: OffListChoice) = mutex.withLock {
+        if (_state.value.offListChoice != null) return@withLock
         _state.value = _state.value.copy(offListChoice = choice)
         // Not cancellable, as in add: a commit that was saved is always recorded in the tray.
         withContext(NonCancellable) {
@@ -190,7 +192,11 @@ class ScanSession internal constructor(
      * Takes an item out of the tray and leaves the collection as it is. This is the way out for an item the tray can
      * no longer undo, because its card was changed from another screen since.
      */
-    suspend fun forget(itemId: TrayItemId) = mutex.withLock { remove(item(itemId)) }
+    suspend fun forget(itemId: TrayItemId) = mutex.withLock {
+        val item = item(itemId)
+        item.copyId?.let { forgottenCopies += it }
+        remove(item)
+    }
 
     /** Drops an item that was never committed: a misfire, or a card the user decides not to add. */
     suspend fun discard(itemId: TrayItemId) = mutex.withLock {
@@ -246,7 +252,7 @@ class ScanSession internal constructor(
             flags = original.flags,
         )
         // Copies the tray's other items stand for can't also be this card ("Already logged").
-        val claimed = _state.value.items.filter { it.id != item.id }.mapNotNull { it.copyId }.toSet()
+        val claimed = _state.value.items.filter { it.id != item.id }.mapNotNull { it.copyId }.toSet() + forgottenCopies
         val updated = when (val outcome = commitScan(target, intent, withDetails, _state.value.offListChoice, claimed)) {
             CommitScan.Outcome.NotOnList -> pending.copy(status = TrayStatus.NOT_ON_LIST)
             is CommitScan.Outcome.AlreadyThere -> pending.showing(outcome.copyId, outcome.containerId, TrayStatus.ALREADY_THERE)

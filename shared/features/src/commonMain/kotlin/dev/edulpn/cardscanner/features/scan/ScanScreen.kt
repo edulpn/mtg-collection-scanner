@@ -28,6 +28,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -181,8 +182,10 @@ fun ScanScreen(viewModel: ScanViewModel, onDone: () -> Unit) {
             UndoLastDialog(
                 committed = loaded.committed,
                 onPick = {
-                    undoing = false
-                    viewModel.undoLast(it)
+                    if (undoing) {
+                        undoing = false
+                        viewModel.undoLast(it)
+                    }
                 },
                 onDismiss = { undoing = false },
             )
@@ -191,15 +194,17 @@ fun ScanScreen(viewModel: ScanViewModel, onDone: () -> Unit) {
             OffListDialog(onAnswer = viewModel::answerOffList)
         }
         loaded.open?.let { open ->
-            CardSheet(
-                open = open,
-                onChoose = { viewModel.choose(open.card.item.id, it) },
-                onSearch = viewModel::search,
-                onEdit = { viewModel.edit(open.card.item.id, it) },
-                onRemove = { viewModel.remove(open.card.item.id) },
-                onForget = { viewModel.forget(open.card.item.id) },
-                onDismiss = viewModel::close,
-            )
+            key(open.card.item.id) {
+                CardSheet(
+                    open = open,
+                    onChoose = { viewModel.choose(open.card.item.id, it) },
+                    onSearch = viewModel::search,
+                    onEdit = { viewModel.edit(open.card.item.id, it) },
+                    onRemove = { viewModel.remove(open.card.item.id) },
+                    onForget = { viewModel.forget(open.card.item.id) },
+                    onDismiss = viewModel::close,
+                )
+            }
         }
     }
     if (leaving) {

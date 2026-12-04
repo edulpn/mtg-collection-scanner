@@ -101,6 +101,18 @@ class ClueExtractorTest {
     }
 
     @Test
+    fun aSurvivingBodyLineAndCopyrightDoNotPlaceTheCardsName() {
+        val bottom = solRing.last()
+        for (body in listOf("—Solemn Simulacrum", "Solemn Simulacrum")) {
+            val glared = listOf(line(body, 0.15, 0.55, 0.55, 0.58), bottom)
+            val clues = assertNotNull(extractor.extract(listOf(glared))).clues
+
+            assertEquals("Solemn Simulacrum", clues.name?.candidates?.first()?.name)
+            assertEquals(false, clues.placed)
+        }
+    }
+
+    @Test
     fun withNothingAtEitherEndToGoByTheNameIsNotPlaced() {
         // Neither the collector line nor the copyright line was read, so the attribution may be taken for the name.
         // What matters is that the clues say so, which keeps the resolver from accepting the name alone.

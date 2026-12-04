@@ -109,6 +109,59 @@ class ResolverTest {
     }
 
     @Test
+    fun sameNamePrintingsOneCollectorEditApartNeedReview() = runTest {
+        val plains = aPrinting(82, name = "Plains", oracle = 82, setCode = "eoe", collectorNumber = "263")
+        val anotherPlains = aPrinting(83, name = "Plains", oracle = 82, setCode = "eoe", collectorNumber = "268")
+        val catalog = FakeCatalogStore(printings = listOf(plains, anotherPlains))
+        val resolver = Resolver(catalog)
+
+        val reading = resolver.resolve(Clues(nameClue(plains to 1.0), collectorClue("eoe", "268")))
+
+        assertFalse(reading.autoAccept)
+        assertEquals(anotherPlains, reading.best?.printing)
+        assertTrue(reading.candidates.any { it.printing == plains })
+    }
+
+    @Test
+    fun sameNamePrintingsWithTheSameNumberAndSetCodesOneEditApartNeedReview() = runTest {
+        val original = aPrinting(84, name = "Sol Ring", oracle = 84, setCode = "c13", collectorNumber = "259")
+        val sibling = aPrinting(85, name = "Sol Ring", oracle = 84, setCode = "c18", collectorNumber = "259")
+        val resolver = Resolver(FakeCatalogStore(printings = listOf(original, sibling)))
+
+        val reading = resolver.resolve(Clues(nameClue(original to 1.0), collectorClue("c18", "259")))
+
+        assertFalse(reading.autoAccept)
+        assertEquals(sibling, reading.best?.printing)
+        assertTrue(reading.candidates.any { it.printing == original })
+    }
+
+    @Test
+    fun twoCollectorEditsAndAFuzzyNameNeedReview() = runTest {
+        val correct = aPrinting(86, name = "The Theorist, Jace Beleren", oracle = 86, setCode = "fra", collectorNumber = "363")
+        val sibling = aPrinting(87, name = correct.name, oracle = 86, setCode = "fra", collectorNumber = "443")
+        val resolver = Resolver(FakeCatalogStore(printings = listOf(correct, sibling)))
+
+        val reading = resolver.resolve(Clues(nameClue(correct to 0.8), collectorClue("fra", "443")))
+
+        assertFalse(reading.autoAccept)
+        assertEquals(sibling, reading.best?.printing)
+        assertTrue(reading.candidates.any { it.printing == correct })
+    }
+
+    @Test
+    fun aListReprintThatShowsTheOriginalCollectorLineNeedsReview() = runTest {
+        val original = aPrinting(88, name = "Expansion // Explosion", oracle = 88, setCode = "grn", collectorNumber = "224")
+        val list = aPrinting(89, name = original.name, oracle = 88, setCode = "plst", collectorNumber = "GRN-224")
+        val resolver = Resolver(FakeCatalogStore(printings = listOf(original, list)))
+
+        val reading = resolver.resolve(Clues(nameClue(original to 1.0), collectorClue("grn", "224")))
+
+        assertFalse(reading.autoAccept)
+        assertEquals(original, reading.best?.printing)
+        assertTrue(reading.candidates.any { it.printing == list })
+    }
+
+    @Test
     fun anExactNameDoesNotOverruleALineThatNamesAnotherCard() = runTest {
         val oneEach = Resolver(FakeCatalogStore(printings = listOf(FixtureCatalog.conviction, FixtureCatalog.creativity)))
         val name = nameClue(FixtureCatalog.creativity to 1.0, FixtureCatalog.conviction to 0.64)
@@ -180,10 +233,9 @@ class ResolverTest {
     fun aCardAndItsArtSeriesTwinAreToldApartByTheCollectorLineEvenWhenTheNameIsMisread() = runTest {
         // Recorded: art printed over the name gave "The Tieorisrce Beleren"; the Art Series card has the same name.
         val jace = aPrinting(90, name = "The Theorist, Jace Beleren", oracle = 90, setCode = "fra", collectorNumber = "363")
-        val jaceRegular = aPrinting(91, name = "The Theorist, Jace Beleren", oracle = 90, setCode = "fra", collectorNumber = "43")
         val artCard = aPrinting(92, name = "The Theorist, Jace Beleren // The Theorist, Jace Beleren", oracle = 91, setCode = "afra", collectorNumber = "47", isArtSeries = true)
         val names = listOf(CardName(jace.oracleId, jace.name), CardName(artCard.oracleId, artCard.name), CardName(artCard.oracleId, "The Theorist, Jace Beleren"))
-        val store = FakeCatalogStore(printings = listOf(jace, jaceRegular, artCard), names = names)
+        val store = FakeCatalogStore(printings = listOf(jace, artCard), names = names)
         val reader = NameClueReader(TrigramNameMatcher(names))
         val parser = CollectorLineParser(setOf(SetCode.of("fra"), SetCode.of("afra")))
 

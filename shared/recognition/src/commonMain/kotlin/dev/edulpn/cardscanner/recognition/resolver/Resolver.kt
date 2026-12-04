@@ -124,7 +124,25 @@ class Resolver(
 
         val candidates = withEveryCard(ranked)
         val confidence = candidates.first().score
-        return ScanReading(candidates, confidence, collector?.language, autoAccept = !clues.crowded && confidence >= config.autoAcceptThreshold)
+        val best = candidates.first().printing
+        val collectorEdits = if ((nameScores[best.oracleId] ?: 0.0) >= config.exactName) 1 else 2
+        val autoAccept = !clues.crowded && confidence >= config.autoAcceptThreshold &&
+            (best.id != named?.id || pool.values.none { it.hasAmbiguousCollectorLine(best, collectorEdits) })
+        return ScanReading(candidates, confidence, collector?.language, autoAccept = autoAccept)
+    }
+
+    /** Nearby identifiers need review. The List can even repeat the original identifier on the card. */
+    private fun Printing.hasAmbiguousCollectorLine(other: Printing, maxEdits: Int): Boolean {
+        if (id == other.id) return false
+        if (oracleId != other.oracleId && NameNormalizer.matchKey(name) != NameNormalizer.matchKey(other.name)) return false
+        val number = collectorNumber.value
+        val otherNumber = other.collectorNumber.value
+        if (setCode.value == "plst" && number.equals("${other.setCode.value}-$otherNumber", ignoreCase = true)) return true
+        return if (setCode == other.setCode) {
+            osaDistance(number, otherNumber) <= maxEdits
+        } else {
+            number == otherNumber && osaDistance(setCode.value, other.setCode.value) == 1
+        }
     }
 
     /**

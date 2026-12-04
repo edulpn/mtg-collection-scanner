@@ -168,7 +168,14 @@ class ClueExtractor(
         val besideTheName = lines.filter { it !== nameLine && !it.sideways && it.box != null && it.box.top < nameBox.bottom && it.box.bottom > nameBox.top }
         if (besideTheName.any { it.text.trim().length > MAX_MANA_COST_LENGTH }) return false
         val lastBottom = lines.filter { !it.sideways && it.box != null && isBottomLine(it) }.maxOfOrNull { it.box!!.bottom } ?: return false
-        return boxes.none { it.bottom <= nameBox.top } &&
+        // The first surviving line can belong to the text box. A name and a footer alone cannot place the name bar.
+        val hasBody = lines.any { line ->
+            val box = line.box
+            if (line.sideways || box == null || isBottomLine(line)) return@any false
+            val middle = (box.top + box.bottom) / 2
+            middle >= ART_ENDS && middle < BOTTOM_STARTS
+        }
+        return hasBody && boxes.none { it.bottom <= nameBox.top } &&
             boxes.none { it.top >= lastBottom } &&
             boxes.none { it.top >= nameBox.bottom && (it.top + it.bottom) / 2 < ART_ENDS }
     }

@@ -37,8 +37,7 @@ import dev.edulpn.cardscanner.recognition.names.osaDistance
  * the name picks out, or the name is exact and the card has a single printing. A name alone can't choose between a
  * card's printings, a set without its number or a number without its set can't either, and a collector line alone
  * may be one misread digit away from another card; all of those go to review with the best guesses first. So does
- * everything read off a picture that showed more than one card can ([Clues.crowded]), or whose collector
- * identifier is close to a same-named printing's or can be printed on both copies.
+ * everything read off a picture that showed more than one card can ([Clues.crowded]).
  */
 class Resolver(
     private val catalog: CatalogStore,
@@ -125,31 +124,7 @@ class Resolver(
 
         val candidates = withEveryCard(ranked)
         val confidence = candidates.first().score
-        val best = candidates.first().printing
-        val autoAccept = !clues.crowded && confidence >= config.autoAcceptThreshold &&
-            (best.id != named?.id || pool.values.none { it.hasAmbiguousCollectorLine(best) })
-        return ScanReading(candidates, confidence, collector?.language, autoAccept = autoAccept)
-    }
-
-    /** Nearby identifiers need review. Some reprints show the original identifier on the card. */
-    private fun Printing.hasAmbiguousCollectorLine(other: Printing): Boolean {
-        if (id == other.id) return false
-        if (oracleId != other.oracleId && NameNormalizer.matchKey(name) != NameNormalizer.matchKey(other.name)) return false
-        val number = collectorNumber.value
-        val otherNumber = other.collectorNumber.value
-        if (setCode.value == "plst" && number.equals("${other.setCode.value}-$otherNumber", ignoreCase = true)) return true
-        if (setCode.value == "p${other.setCode.value}" && number.startsWith(otherNumber) &&
-            number.drop(otherNumber.length).all(Char::isLetter)
-        ) return true
-        if ((setCode.value == "mb1" || setCode.value == "mb2") && setCode != other.setCode &&
-            (illustrationId == null || other.illustrationId == null || illustrationId == other.illustrationId)
-        ) return true
-        return if (setCode == other.setCode) {
-            // The name agrees just as well with either printing, even when it was read exactly.
-            osaDistance(number, otherNumber) <= 2
-        } else {
-            number == otherNumber && osaDistance(setCode.value, other.setCode.value) == 1
-        }
+        return ScanReading(candidates, confidence, collector?.language, autoAccept = !clues.crowded && confidence >= config.autoAcceptThreshold)
     }
 
     /**

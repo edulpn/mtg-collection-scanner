@@ -136,9 +136,9 @@ val recordedCaptures: List<RecordedCapture> = listOf(
         ),
     ),
     RecordedCapture(
-        description = "2018 layout: 238/280 R over M19 • EN, shared with a stamped promo",
+        description = "2018 layout: 238/280 R over M19 • EN",
         expected = "m19/238",
-        autoAccept = false,
+        autoAccept = true,
         template = "standard",
         upsideDown = false,
         lines = listOf(
@@ -257,9 +257,9 @@ val recordedCaptures: List<RecordedCapture> = listOf(
         ),
     ),
     RecordedCapture(
-        description = "upside down and zoomed out: the collector line puts FRA 363 first, but its nearby printings and the misread name require review",
+        description = "upside down and zoomed out, with art printed over the name: the name is misread, the collector line (FRA, M 0363 read as MO363) decides",
         expected = "fra/363",
-        autoAccept = false,
+        autoAccept = true,
         template = "standard",
         upsideDown = true,
         lines = listOf(
@@ -308,7 +308,7 @@ val recordedCaptures: List<RecordedCapture> = listOf(
     RecordedCapture(
         description = "the same card pinched out past 1×, where the phone uses its ultrawide lens: smaller in the picture, read the same",
         expected = "fra/363",
-        autoAccept = false,
+        autoAccept = true,
         template = "standard",
         upsideDown = true,
         lines = listOf(

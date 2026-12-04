@@ -28,6 +28,14 @@ class CollectorLineParserTest {
     }
 
     @Test
+    fun spacesAroundTheSlashDoNotMakeTheSetTotalTheCollectorNumber() {
+        val revolt = CollectorLineParser(setOf(SetCode.of("aer")))
+
+        assertEquals(clue("aer", "101", null, Rarity.COMMON), revolt.parse("101/ 184 C\nAER > JASON RAINVILLE"))
+        assertEquals(clue(null, "101", null, null), revolt.parseNumberOfTotal("Illus. Someone 101 / 184"))
+    }
+
+    @Test
     fun readsTheLayoutUsedFrom2023() {
         assertEquals(clue("mom", "100", "en", Rarity.COMMON), parser.parse("C 0100\nMOM • EN ✎ Campbell White"))
         assertEquals(clue("fdn", "7", "en", Rarity.MYTHIC), parser.parse("M 0007\nFDN • EN ✎ Alexander Mokhov"))

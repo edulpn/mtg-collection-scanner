@@ -9,6 +9,8 @@ import dev.edulpn.cardscanner.recognition.clues.parse
 import dev.edulpn.cardscanner.recognition.clues.parseNumberOfTotal
 import dev.edulpn.cardscanner.recognition.clues.read
 import dev.edulpn.cardscanner.recognition.image.Region
+import dev.edulpn.cardscanner.recognition.names.NameNormalizer
+import dev.edulpn.cardscanner.recognition.names.osaDistance
 import dev.edulpn.cardscanner.recognition.resolver.Clues
 
 /**
@@ -58,7 +60,7 @@ class ClueExtractor(
 
     /** [frames] holds each frame of one capture's burst: the lines the text reader found in it. Null when no template reads anything. */
     fun extract(frames: List<List<TextLine>>): Extraction? {
-        val asItLies = frames.map(::place)
+        val asItLies = frames.filterNot(::showsOnlyCardBackBranding).map(::place)
         val turned = asItLies.map { lines -> lines.map { it.turnedHalfRound() } }
         val uprightAnchors = bottomAnchors(asItLies)
         val turnedAnchors = bottomAnchors(turned)
@@ -81,6 +83,14 @@ class ClueExtractor(
         val crowded = (uprightAnchors > 0 && turnedAnchors > 0) || lines.any(::holdsTwoCards)
         val placed = known && !best.template.sidewaysNames && lines.all { runsFromNameToBottom(it, best.clues.name) }
         return best.copy(clues = best.clues.copy(placed = placed, crowded = crowded))
+    }
+
+    /** The logo and Deckmaster mark are enough to identify a card back when there is no other text. */
+    private fun showsOnlyCardBackBranding(lines: List<TextLine>): Boolean {
+        val text = lines.map { NameNormalizer.normalize(it.text).replace(" ", "") }.filter { it.isNotEmpty() }
+        if (text.none { it in GATHERING_LOGO }) return false
+        val mark = text.filterNot { it == "magic" || it in GATHERING_LOGO }.singleOrNull() ?: return false
+        return mark.startsWith("deck") && mark.length in 8..13 && osaDistance(mark, "deckmaster") <= 3
     }
 
     /**
@@ -282,6 +292,8 @@ class ClueExtractor(
     }
 
     private companion object {
+        val GATHERING_LOGO = setOf("thegathering", "magicthegathering")
+
         /** Text covering less of the picture's height than this isn't a whole card's text. */
         const val MIN_TEXT_HEIGHT = 0.25
 

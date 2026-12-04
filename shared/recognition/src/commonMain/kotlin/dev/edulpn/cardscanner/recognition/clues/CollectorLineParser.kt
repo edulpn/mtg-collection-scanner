@@ -47,7 +47,7 @@ class CollectorLineParser(knownSetCodes: Set<SetCode>) {
 
     /** Returns null when [text] holds no set code, collector number or language. */
     fun parse(text: String, confidence: Double = 1.0): CollectorClue? {
-        val tokens = text.lines().flatMapIndexed { line, content ->
+        val tokens = text.joinCollectorFraction().lines().flatMapIndexed { line, content ->
             content.split(WORD_SEPARATORS).filter { it.isNotEmpty() }.mapIndexed { position, word ->
                 Token(line, position, word.uppercase(), printedInCapitals = word.none { it.isLowerCase() })
             }
@@ -80,9 +80,15 @@ class CollectorLineParser(knownSetCodes: Set<SetCode>) {
      * line. Returns null when [text] holds no number of that shape.
      */
     fun parseNumberOfTotal(text: String, confidence: Double = 1.0): CollectorClue? {
-        val number = text.uppercase().split(SEPARATORS).firstNotNullOfOrNull { token -> if ('/' in token) numberOf(token) else null }
+        val number = text.joinCollectorFraction().uppercase().split(SEPARATORS)
+            .firstNotNullOfOrNull { token -> if ('/' in token) numberOf(token) else null }
             ?: return null
         return CollectorClue(setCode = null, collectorNumber = CollectorNumber(number), language = null, rarity = null, confidence = confidence)
+    }
+
+    // OCR can insert a space in a printed fraction, as in "101/ 184 C".
+    private fun String.joinCollectorFraction(): String = replace(SPACED_FRACTION) { match ->
+        "${match.groupValues[1]}/${match.groupValues[2]}"
     }
 
     private data class SetAndLanguage(val setToken: Token?, val set: String?, val languageToken: Token?)
@@ -164,6 +170,8 @@ class CollectorLineParser(knownSetCodes: Set<SetCode>) {
 
         /** The same, before the text is upper-cased. */
         val WORD_SEPARATORS = Regex("[^A-Za-z0-9/]+")
+
+        val SPACED_FRACTION = Regex("(\\d)[ \\t]*/[ \\t]*(\\d)")
 
         /** Digits, an optional letter suffix (`123a`), an optional card count after a slash. */
         val NUMBER = Regex("(\\d{1,5})([A-Z]?)(?:/\\d{1,5})?")

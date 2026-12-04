@@ -28,7 +28,13 @@ class FileScanPhotos(private val root: File, private val io: CoroutineDispatcher
         directory.mkdirs()
         val file = File(directory, "card-${counter.incrementAndGet()}.jpg")
         val bitmap = Bitmap.createBitmap(image.pixels, image.width, image.height, Bitmap.Config.ARGB_8888)
-        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
+        try {
+            val saved = file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
+            check(saved) { "The scan photo could not be saved." }
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
         file.absolutePath
     }
 

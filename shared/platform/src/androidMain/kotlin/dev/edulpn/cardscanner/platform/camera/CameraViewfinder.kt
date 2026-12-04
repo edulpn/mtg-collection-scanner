@@ -7,8 +7,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.map
 
 /**
  * The camera's live picture. The camera is open exactly while this is on screen, and the screen stays on meanwhile:
@@ -20,7 +22,11 @@ fun CameraViewfinder(camera: CameraXCamera, modifier: Modifier = Modifier) {
     val view = LocalView.current
     LaunchedEffect(camera, owner, view) {
         view.keepScreenOn = true
-        camera.open(owner)
+        runCameraWhileStarted(
+            started = owner.lifecycle.currentStateFlow.map { it.isAtLeast(Lifecycle.State.STARTED) },
+            open = { camera.open(owner) },
+            close = { camera.close(owner) },
+        )
     }
     DisposableEffect(camera, owner, view) {
         onDispose {

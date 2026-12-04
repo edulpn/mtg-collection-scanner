@@ -136,16 +136,18 @@ class ResolverTest {
     }
 
     @Test
-    fun twoCollectorEditsAndAFuzzyNameNeedReview() = runTest {
+    fun twoCollectorEditsNeedReviewEvenWithAnExactName() = runTest {
         val correct = aPrinting(86, name = "The Theorist, Jace Beleren", oracle = 86, setCode = "fra", collectorNumber = "363")
         val sibling = aPrinting(87, name = correct.name, oracle = 86, setCode = "fra", collectorNumber = "443")
         val resolver = Resolver(FakeCatalogStore(printings = listOf(correct, sibling)))
 
-        val reading = resolver.resolve(Clues(nameClue(correct to 0.8), collectorClue("fra", "443")))
+        for (score in listOf(0.8, 1.0)) {
+            val reading = resolver.resolve(Clues(nameClue(correct to score), collectorClue("fra", "443")))
 
-        assertFalse(reading.autoAccept)
-        assertEquals(sibling, reading.best?.printing)
-        assertTrue(reading.candidates.any { it.printing == correct })
+            assertFalse(reading.autoAccept)
+            assertEquals(sibling, reading.best?.printing)
+            assertTrue(reading.candidates.any { it.printing == correct })
+        }
     }
 
     @Test
@@ -159,6 +161,33 @@ class ResolverTest {
         assertFalse(reading.autoAccept)
         assertEquals(original, reading.best?.printing)
         assertTrue(reading.candidates.any { it.printing == list })
+    }
+
+    @Test
+    fun aStampedPromoThatShowsTheOriginalCollectorLineNeedsReview() = runTest {
+        val original = aPrinting(93, name = "Magistrate's Scepter", oracle = 93, setCode = "m19", collectorNumber = "238")
+        val promo = aPrinting(94, name = original.name, oracle = 93, setCode = "pm19", collectorNumber = "238s", isPromo = true)
+        val resolver = Resolver(FakeCatalogStore(printings = listOf(original, promo)))
+
+        val reading = resolver.resolve(Clues(nameClue(original to 1.0), collectorClue("m19", "238")))
+
+        assertFalse(reading.autoAccept)
+        assertEquals(original, reading.best?.printing)
+        assertTrue(reading.candidates.any { it.printing == promo })
+    }
+
+    @Test
+    fun aMysteryBoosterReprintOfTheSameArtNeedsReview() = runTest {
+        val art = IllustrationId(testUuid(95))
+        val original = aPrinting(95, name = "Counterspell", oracle = 95, setCode = "tmp", collectorNumber = "57").copy(illustrationId = art)
+        val reprint = aPrinting(96, name = original.name, oracle = 95, setCode = "mb2", collectorNumber = "40").copy(illustrationId = art)
+        val resolver = Resolver(FakeCatalogStore(printings = listOf(original, reprint)))
+
+        val reading = resolver.resolve(Clues(nameClue(original to 1.0), collectorClue("tmp", "57")))
+
+        assertFalse(reading.autoAccept)
+        assertEquals(original, reading.best?.printing)
+        assertTrue(reading.candidates.any { it.printing == reprint })
     }
 
     @Test

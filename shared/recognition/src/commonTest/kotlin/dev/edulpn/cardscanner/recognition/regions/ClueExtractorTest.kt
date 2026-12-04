@@ -104,11 +104,14 @@ class ClueExtractorTest {
     fun aSurvivingBodyLineAndCopyrightDoNotPlaceTheCardsName() {
         val bottom = solRing.last()
         for (body in listOf("—Solemn Simulacrum", "Solemn Simulacrum")) {
-            val glared = listOf(line(body, 0.15, 0.55, 0.55, 0.58), bottom)
-            val clues = assertNotNull(extractor.extract(listOf(glared))).clues
+            val first = line(body, 0.15, 0.53, 0.55, 0.56)
+            val second = line("Add two colorless mana.", 0.15, 0.72, 0.5, 0.75)
+            for (glared in listOf(listOf(first, bottom), listOf(first, second, bottom))) {
+                val clues = assertNotNull(extractor.extract(listOf(glared))).clues
 
-            assertEquals("Solemn Simulacrum", clues.name?.candidates?.first()?.name)
-            assertEquals(false, clues.placed)
+                assertEquals("Solemn Simulacrum", clues.name?.candidates?.first()?.name)
+                assertEquals(false, clues.placed)
+            }
         }
     }
 

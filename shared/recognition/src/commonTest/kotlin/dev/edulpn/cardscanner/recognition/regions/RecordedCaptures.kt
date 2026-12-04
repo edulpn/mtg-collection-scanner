@@ -136,9 +136,9 @@ val recordedCaptures: List<RecordedCapture> = listOf(
         ),
     ),
     RecordedCapture(
-        description = "2018 layout: 238/280 R over M19 • EN",
+        description = "2018 layout: 238/280 R over M19 • EN, shared with a stamped promo",
         expected = "m19/238",
-        autoAccept = true,
+        autoAccept = false,
         template = "standard",
         upsideDown = false,
         lines = listOf(

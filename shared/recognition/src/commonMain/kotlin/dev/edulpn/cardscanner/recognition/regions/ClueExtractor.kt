@@ -168,14 +168,15 @@ class ClueExtractor(
         val besideTheName = lines.filter { it !== nameLine && !it.sideways && it.box != null && it.box.top < nameBox.bottom && it.box.bottom > nameBox.top }
         if (besideTheName.any { it.text.trim().length > MAX_MANA_COST_LENGTH }) return false
         val lastBottom = lines.filter { !it.sideways && it.box != null && isBottomLine(it) }.maxOfOrNull { it.box!!.bottom } ?: return false
-        // The first surviving line can belong to the text box. A name and a footer alone cannot place the name bar.
-        val hasBody = lines.any { line ->
+        // The first surviving line can belong to the text box. Look for a type line between the art and footer
+        // as evidence of a title above it. Some older Aura frames put their Enchant line there.
+        val hasTypeLine = lines.any { line ->
             val box = line.box
-            if (line.sideways || box == null || isBottomLine(line)) return@any false
+            if (line.sideways || box == null || !TYPE_LINE.containsMatchIn(line.text)) return@any false
             val middle = (box.top + box.bottom) / 2
             middle >= ART_ENDS && middle < BOTTOM_STARTS
         }
-        return hasBody && boxes.none { it.bottom <= nameBox.top } &&
+        return hasTypeLine && boxes.none { it.bottom <= nameBox.top } &&
             boxes.none { it.top >= lastBottom } &&
             boxes.none { it.top >= nameBox.bottom && (it.top + it.bottom) / 2 < ART_ENDS }
     }
@@ -306,6 +307,11 @@ class ClueExtractor(
         const val MAX_NUMBER_ROW_LENGTH = 12
 
         val COPYRIGHT = Regex("wizards\\s+of\\s+the\\s+coast", RegexOption.IGNORE_CASE)
+
+        val TYPE_LINE = Regex(
+            "^\\s*(?:(?:Basic|Legendary|Snow|World|Ongoing|Token|Kindred|Tribal)\\s+)*" +
+                "(?:Artifact|Battle|Creature|Enchantment|Instant|Land|Planeswalker|Sorcery|Interrupt|Summon|Enchant)\\b",
+        )
 
         /**
          * Lines only a card's bottom has: the copyright line ("TM & © 2026 Wizards of the Coast", whatever its symbols

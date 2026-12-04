@@ -4,6 +4,7 @@ package dev.edulpn.cardscanner.domain.scan
 
 import dev.edulpn.cardscanner.domain.catalog.Finish
 import dev.edulpn.cardscanner.domain.catalog.Language
+import dev.edulpn.cardscanner.domain.catalog.Money
 import dev.edulpn.cardscanner.domain.catalog.Printing
 import dev.edulpn.cardscanner.domain.collection.Batch
 import dev.edulpn.cardscanner.domain.collection.CollectionError
@@ -14,6 +15,7 @@ import dev.edulpn.cardscanner.domain.collection.Condition
 import dev.edulpn.cardscanner.domain.collection.Container
 import dev.edulpn.cardscanner.domain.collection.ContainerId
 import dev.edulpn.cardscanner.domain.collection.Copy
+import dev.edulpn.cardscanner.domain.collection.CopyFlag
 import dev.edulpn.cardscanner.domain.collection.CopyId
 import dev.edulpn.cardscanner.domain.collection.IdGenerator
 import dev.edulpn.cardscanner.domain.collection.Zone
@@ -64,6 +66,11 @@ class CommitScan(
         val printing: Printing,
         val finish: Finish = printing.defaultFinish(),
         val language: Language = printing.language,
+        val condition: Condition = Condition.NM,
+        val pricePaid: Money? = null,
+        val acquiredOn: String? = null,
+        val notes: String = "",
+        val flags: Set<CopyFlag> = emptySet(),
     )
 
     enum class Kind {
@@ -138,15 +145,15 @@ class CommitScan(
                         printingId = printing.id,
                         oracleId = printing.oracleId,
                         finish = request.finish,
-                        condition = Condition.NM,
+                        condition = request.condition,
                         language = request.language,
                         containerId = destination,
                         // A copy created in a deck returns to the deck's home (spec §6.2).
                         originContainerId = deck?.homeContainerId?.takeIf { destination == deck.id },
-                        pricePaid = null,
-                        acquiredOn = null,
-                        notes = "",
-                        flags = emptySet(),
+                        pricePaid = request.pricePaid,
+                        acquiredOn = request.acquiredOn,
+                        notes = request.notes,
+                        flags = request.flags,
                         createdAt = now,
                     )
                     copyId = created.id

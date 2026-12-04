@@ -70,6 +70,8 @@ class ScanSession internal constructor(
     private val mutex = Mutex()
     private val _state = MutableStateFlow(ScanSessionState(offListChoice = initialOffListChoice))
     val state: StateFlow<ScanSessionState> = _state.asStateFlow()
+    // Saved details of session-created copies that have been undone and still need a replacement.
+    private val pendingCorrections = mutableMapOf<TrayItemId, Copy>()
 
     /**
      * Takes one recognized card. A sure reading is committed at once; anything else waits in the tray as needs
@@ -100,31 +102,38 @@ class ScanSession internal constructor(
      * The user picked [printing] for an item: from the candidates, the printing picker or a name search.
      * - An item that isn't committed yet is committed as that printing.
      * - A committed new copy that is the same card just changes printing, keeping its other details.
-     * - Anything else (another card, or a copy "Already logged" moved) is undone and committed again.
+     * - Anything else (another card, or a copy "Already logged" found) is undone and committed again, keeping
+     *   the physical-copy details when the session created the copy.
      */
     suspend fun choose(itemId: TrayItemId, printing: Printing): TrayItem = mutex.withLock {
         val item = item(itemId)
         // A scan undone, or its card removed, from another screen: the tray lets go of it and commits afresh.
-        val copyIsGone = item.status.isCommitted && item.copyId != null && item.copyId !in ledger.current().copies
+        val copy = item.copyId?.let { ledger.current().copies[it] }
         // Not cancellable, as in add: a commit that was saved is always recorded in the tray.
-        val updated = withContext(NonCancellable) {
-            when {
+        withContext(NonCancellable) {
+            val updated = when {
                 !item.status.isCommitted -> commit(item, printing)
-                !copyIsGone && item.printing?.id == printing.id -> item
-                !copyIsGone && item.isOwnCopyOf(printing) -> {
+                copy != null && item.printing?.id == printing.id -> item
+                copy != null && item.createdBySession && item.printing?.oracleId == printing.oracleId -> {
                     val finish = item.finish?.takeIf { it in printing.finishes } ?: printing.defaultFinish()
-                    val batch = editCopy(item.copyId!!, printing) { it.copy(printingId = printing.id, finish = finish) }
+                    val batch = editCopy(copy.id, printing) { it.copy(printingId = printing.id, finish = finish) }
                     item.copy(printing = printing, finish = finish, batchIds = item.batchIds + listOfNotNull(batch?.id))
                 }
                 else -> {
                     val undone = undoBatches(item)
-                    // A copy "Already logged" found brought its own finish and language; they aren't the new card's.
-                    val foundCopy = item.status == TrayStatus.MOVED || item.status == TrayStatus.ALREADY_THERE
-                    commit(if (foundCopy) undone.copy(finish = null, language = item.reading.language) else undone, printing)
+                    val pending = if (item.createdBySession) {
+                        if (copy != null) pendingCorrections[item.id] = copy
+                        undone
+                    } else {
+                        // A copy "Already logged" found brought its own finish and language. Reset them before
+                        // committing so a retry also uses what was read from the card.
+                        replace(undone.copy(finish = null, language = item.reading.language))
+                    }
+                    commit(pending, printing)
                 }
             }
+            replace(updated)
         }
-        replace(updated)
     }
 
     /** The finish chip: [finish] must be one the item's printing has (spec §5.8). */
@@ -227,10 +236,18 @@ class ScanSession internal constructor(
         // A language read off the card or set by the user is kept; one that only came from the earlier guess is not.
         val language = item.language?.takeIf { it != item.printing?.language } ?: printing.language
         val pending = item.copy(printing = printing, finish = finish, language = language, error = null)
+        val original = pendingCorrections[item.id]
         val request = CommitScan.Request(printing, finish, language)
+        val withDetails = if (original == null) request else request.copy(
+            condition = original.condition,
+            pricePaid = original.pricePaid,
+            acquiredOn = original.acquiredOn,
+            notes = original.notes,
+            flags = original.flags,
+        )
         // Copies the tray's other items stand for can't also be this card ("Already logged").
         val claimed = _state.value.items.filter { it.id != item.id }.mapNotNull { it.copyId }.toSet()
-        return when (val outcome = commitScan(target, intent, request, _state.value.offListChoice, claimed)) {
+        val updated = when (val outcome = commitScan(target, intent, withDetails, _state.value.offListChoice, claimed)) {
             CommitScan.Outcome.NotOnList -> pending.copy(status = TrayStatus.NOT_ON_LIST)
             is CommitScan.Outcome.AlreadyThere -> pending.showing(outcome.copyId, outcome.containerId, TrayStatus.ALREADY_THERE)
             is CommitScan.Outcome.Committed -> {
@@ -242,6 +259,8 @@ class ScanSession internal constructor(
                 pending.showing(outcome.copyId, outcome.containerId, status).copy(batchIds = listOf(outcome.batch.id))
             }
         }
+        if (updated.status.isCommitted) pendingCorrections.remove(item.id)
+        return updated
     }
 
     /**
@@ -272,9 +291,8 @@ class ScanSession internal constructor(
         return copy(status = status, copyId = copyId, containerId = containerId, printing = shown, finish = copy.finish, language = copy.language)
     }
 
-    /** True when the item is a copy this session created and [printing] is another printing of the same card. */
-    private fun TrayItem.isOwnCopyOf(printing: Printing): Boolean =
-        (status == TrayStatus.ADDED || status == TrayStatus.ADDED_AS_NEW) && this.printing?.oracleId == printing.oracleId
+    private val TrayItem.createdBySession: Boolean
+        get() = status == TrayStatus.ADDED || status == TrayStatus.ADDED_AS_NEW
 
     private fun item(id: TrayItemId): TrayItem =
         _state.value.items.firstOrNull { it.id == id } ?: throw CollectionError.NotFound("That scanned card")
@@ -285,6 +303,7 @@ class ScanSession internal constructor(
     }
 
     private fun remove(item: TrayItem) {
+        pendingCorrections.remove(item.id)
         _state.value = _state.value.copy(items = _state.value.items.filterNot { it.id == item.id })
     }
 }

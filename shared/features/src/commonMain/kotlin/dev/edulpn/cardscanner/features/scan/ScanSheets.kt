@@ -45,8 +45,8 @@ import dev.edulpn.cardscanner.features.ui.SectionHeader
 
 private val ISO_DATE = Regex("^\\d{4}-\\d{2}-\\d{2}$")
 
-/** "12.5" or "12.50" as US dollars; null for blank text and for text that isn't a price. See [isPriceText]. */
-fun parsePrice(text: String): Money? = Money.parseOrNull(text.trim().ifEmpty { null }, Currency.USD)
+/** A price in the copy's existing currency, defaulting to US dollars for a new price. */
+fun parsePrice(text: String, currency: Currency = Currency.USD): Money? = Money.parseOrNull(text, currency)
 
 /** True for blank text (no price) and for text [parsePrice] understands. */
 fun isPriceText(text: String): Boolean = text.isBlank() || parsePrice(text) != null
@@ -185,6 +185,7 @@ private fun CopyDetailsDialog(copy: Copy, onSave: (CopyDetails) -> Unit, onDismi
     var date by remember { mutableStateOf(copy.acquiredOn.orEmpty()) }
     var notes by remember { mutableStateOf(copy.notes) }
     var flags by remember { mutableStateOf(copy.flags) }
+    val currency = copy.pricePaid?.currency ?: Currency.USD
     val languages = if (CARD_LANGUAGES.any { it.first == language }) CARD_LANGUAGES else CARD_LANGUAGES + (language to language.code)
     val valid = isPriceText(price) && isDateText(date)
     AlertDialog(
@@ -197,7 +198,7 @@ private fun CopyDetailsDialog(copy: Copy, onSave: (CopyDetails) -> Unit, onDismi
                 OutlinedTextField(
                     value = price,
                     onValueChange = { price = it },
-                    label = { Text("Price paid (USD)") },
+                    label = { Text("Price paid (${currency.name})") },
                     isError = !isPriceText(price),
                     supportingText = { if (!isPriceText(price)) Text("Use a price such as 12.50.") },
                     singleLine = true,
@@ -231,7 +232,7 @@ private fun CopyDetailsDialog(copy: Copy, onSave: (CopyDetails) -> Unit, onDismi
                         CopyDetails(
                             condition = condition,
                             language = language,
-                            pricePaid = parsePrice(price),
+                            pricePaid = parsePrice(price, currency),
                             acquiredOn = date.trim().ifEmpty { null },
                             notes = notes,
                             flags = flags,

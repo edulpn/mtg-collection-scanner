@@ -104,22 +104,30 @@ fun ScanScreen(viewModel: ScanViewModel, onDone: () -> Unit) {
     var leaving by remember { mutableStateOf(false) }
     val needsReview = loaded?.needsReview ?: 0
     val capturing = loaded?.capturing == true
-    fun leaveNow() = if (needsReview > 0) leaving = true else onDone()
+    fun leaveNow(current: ScanState?) {
+        if ((current?.needsReview ?: 0) > 0) leaving = true else onDone()
+    }
     // The card being read isn't in the tray yet, and leaving now would drop it without a word: leaving waits for it.
     var leaveAfterCapture by remember { mutableStateOf(false) }
-    fun leave() = if (capturing) {
-        // A message still showing from before is no reason to stay: only one this capture leaves is.
-        viewModel.messageShown()
-        leaveAfterCapture = true
-    } else {
-        leaveNow()
+    fun leave() {
+        // The shutter updates this state before the screen has recomposed.
+        val current = (viewModel.state.value as? ViewState.Loaded)?.value
+        if (current?.capturing == true) {
+            // A message still showing from before is no reason to stay: only one this capture leaves is.
+            viewModel.messageShown()
+            leaveAfterCapture = true
+        } else {
+            leaveAfterCapture = false
+            leaveNow(current)
+        }
     }
-    BackHandler(enabled = needsReview > 0 || capturing) { leave() }
+    BackHandler(onBack = ::leave)
     LaunchedEffect(capturing, leaveAfterCapture) {
-        if (leaveAfterCapture && !capturing) {
+        val current = (viewModel.state.value as? ViewState.Loaded)?.value
+        if (leaveAfterCapture && current?.capturing != true) {
             leaveAfterCapture = false
             // A capture that failed left a message and no card: the user stays to read it, and to scan again.
-            if (loaded?.message == null) leaveNow()
+            if (current?.message == null) leaveNow(current)
         }
     }
 

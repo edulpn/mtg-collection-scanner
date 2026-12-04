@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -18,12 +19,15 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.compose.ui.test.waitUntilDoesNotExist
 import androidx.compose.ui.test.waitUntilExactlyOneExists
+import dev.edulpn.cardscanner.domain.catalog.Currency
 import dev.edulpn.cardscanner.domain.catalog.Finish
 import dev.edulpn.cardscanner.domain.catalog.Language
+import dev.edulpn.cardscanner.domain.catalog.Money
 import dev.edulpn.cardscanner.domain.catalog.Printing
 import dev.edulpn.cardscanner.domain.collection.CollectionEvent.ContainerCreated
 import dev.edulpn.cardscanner.domain.collection.ContainerId
@@ -266,6 +270,31 @@ class ScanUiTest {
     }
 
     @Test
+    fun doneInTheSameFrameAsTheShutterWaitsForReview() = runComposeUiTest {
+        var left = 0
+        val vm = viewModel()
+        val reading = CompletableDeferred<Unit>()
+        camera.gate = reading
+        camera.next(unsure(bolt))
+        show(vm, onDone = { left++ })
+        waitUntilExactlyOneExists(hasTestTag("shutter"), timeoutMillis = 5_000)
+        val shutter = onNodeWithTag("shutter").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        val done = onNodeWithTag("scan-done").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+
+        // Dispatch both callbacks before composition can observe the capture starting.
+        runOnUiThread {
+            shutter()
+            done()
+        }
+        runOnIdle { assertEquals(0, left) }
+
+        reading.complete(Unit)
+        waitUntilExactlyOneExists(hasText("Leave these cards?"), timeoutMillis = 5_000)
+        onNodeWithTag("confirm").performClick()
+        runOnIdle { assertEquals(1, left) }
+    }
+
+    @Test
     fun aVolumeKeyDoesNotScanWithoutCameraAccess() = runComposeUiTest {
         val vm = viewModel()
         show(vm, FakeCameraHost(false))
@@ -290,6 +319,30 @@ class ScanUiTest {
 
         waitUntil(timeoutMillis = 5_000) { runBlocking { app.state() }.copies.values.single().finish == Finish.FOIL }
         waitUntilAtLeastOneExists(hasText("Foil"), timeoutMillis = 5_000)
+    }
+
+    @Test
+    fun savingANoteKeepsTheCopysEuroPrice() = runComposeUiTest {
+        val vm = viewModel()
+        val price = Money(1250, Currency.EUR)
+        camera.next(sure(sol))
+        show(vm)
+        scan()
+        waitUntilAtLeastOneExists(hasText("Added"), timeoutMillis = 5_000)
+        runBlocking {
+            val copy = app.state().copies.values.single()
+            app.editCopy(copy.id, sol) { it.copy(pricePaid = price) }
+        }
+
+        onNode(aTrayCard).performClick()
+        waitUntilExactlyOneExists(hasTestTag("more-options"), timeoutMillis = 5_000)
+        onNodeWithTag("more-options").performScrollTo().performClick()
+        waitUntilExactlyOneExists(hasTestTag("notes"), timeoutMillis = 5_000)
+        onNodeWithTag("notes").performScrollTo().performTextInput("From a trade")
+        onNodeWithTag("confirm").performClick()
+
+        waitUntil(timeoutMillis = 5_000) { runBlocking { app.state() }.copies.values.single().notes == "From a trade" }
+        assertEquals(price, runBlocking { app.state() }.copies.values.single().pricePaid)
     }
 
     @Test

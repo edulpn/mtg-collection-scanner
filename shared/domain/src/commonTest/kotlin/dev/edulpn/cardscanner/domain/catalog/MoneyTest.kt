@@ -7,6 +7,14 @@ import kotlin.test.assertNull
 
 class MoneyTest {
     @Test
+    fun unrepresentablePricesAreRejectedInsteadOfOverflowing() {
+        assertNull(Money.parseOrNull("99999999999999999999", Currency.USD))
+        assertNull(Money.parseOrNull("184467440737095517", Currency.USD))
+        assertNull(Money.parseOrNull("92233720368547758.08", Currency.EUR))
+        assertEquals(Money(Long.MAX_VALUE, Currency.EUR), Money.parseOrNull("92233720368547758.07", Currency.EUR))
+    }
+
+    @Test
     fun parsesScryfallDecimalStrings() {
         assertEquals(Money(25, Currency.USD), Money.parseOrNull("0.25", Currency.USD))
         assertEquals(Money(1200, Currency.EUR), Money.parseOrNull("12", Currency.EUR))

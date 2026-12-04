@@ -18,16 +18,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 fun CameraViewfinder(camera: CameraXCamera, modifier: Modifier = Modifier) {
     val owner = LocalLifecycleOwner.current
     val view = LocalView.current
-    LaunchedEffect(camera, owner) { camera.open(owner) }
-    DisposableEffect(camera, owner, view) {
+    LaunchedEffect(camera, owner, view) {
         view.keepScreenOn = true
+        camera.open(owner)
+    }
+    DisposableEffect(camera, owner, view) {
         onDispose {
-            view.keepScreenOn = false
             camera.close(owner)
+            view.keepScreenOn = camera.opening.value != null
         }
     }
     val request by camera.surfaceRequest.collectAsStateWithLifecycle()
-    val openFor by camera.owner.collectAsStateWithLifecycle()
+    val opening by camera.opening.collectAsStateWithLifecycle()
     // A screen that is fading out while the next one has the camera shows nothing: a surface request is answered once.
-    if (openFor === owner) request?.let { CameraXViewfinder(surfaceRequest = it, modifier = modifier) }
+    if (opening?.owner === owner) request?.let { CameraXViewfinder(surfaceRequest = it, modifier = modifier) }
 }

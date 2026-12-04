@@ -55,10 +55,8 @@ class CameraXCamera(
     /** What the viewfinder draws the preview into. */
     val surfaceRequest: StateFlow<SurfaceRequest?> = _surfaceRequest.asStateFlow()
 
-    private val _owner = MutableStateFlow<LifecycleOwner?>(null)
-
-    /** Whom the camera is open for: only that screen's viewfinder shows [surfaceRequest]. */
-    val owner: StateFlow<LifecycleOwner?> = _owner.asStateFlow()
+    private val ownership = CameraOwnership<LifecycleOwner>()
+    internal val opening = ownership.opening
 
     private var provider: ProcessCameraProvider? = null
     private var camera: Camera? = null
@@ -69,16 +67,24 @@ class CameraXCamera(
 
     /** Opens the camera for as long as [owner] is started. Never throws: a camera that can't open shows in [status]. */
     suspend fun open(owner: LifecycleOwner) {
-        _owner.value = owner
+        val attempt = ownership.begin(owner)
         // The last owner's request was answered already; the new owner's viewfinder waits for its own.
         _surfaceRequest.value = null
         _status.value = CameraStatus.Starting
         try {
-            val provider = ProcessCameraProvider.awaitInstance(context).also { this.provider = it }
+            val provider = ProcessCameraProvider.awaitInstance(context)
+            if (!ownership.isCurrent(attempt)) return
+            this.provider = provider
             // Both use cases are 4:3, so the guide drawn over the preview is the same part of the still.
             val fourByThree = ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
             val preview = Preview.Builder().setResolutionSelector(fourByThree.build()).build()
-            preview.setSurfaceProvider { request -> _surfaceRequest.value = request }
+            preview.setSurfaceProvider { request ->
+                if (ownership.isCurrent(attempt)) {
+                    _surfaceRequest.value = request
+                } else {
+                    request.willNotProvideSurface()
+                }
+            }
             val capture = ImageCapture.Builder()
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                 .setResolutionSelector(fourByThree.setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY).build())
@@ -92,7 +98,9 @@ class CameraXCamera(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _status.value = CameraStatus.Unavailable("The camera couldn't be opened. Close other apps that use it and come back.")
+            if (ownership.isCurrent(attempt)) {
+                _status.value = CameraStatus.Unavailable("The camera couldn't be opened. Close other apps that use it and come back.")
+            }
         }
     }
 
@@ -101,8 +109,7 @@ class CameraXCamera(
      * next one opens closes after that one opened, and must not take the camera away from it.
      */
     fun close(owner: LifecycleOwner) {
-        if (_owner.value !== owner) return
-        _owner.value = null
+        if (!ownership.end(owner)) return
         provider?.unbindAll()
         camera = null
         imageCapture = null

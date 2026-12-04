@@ -87,6 +87,11 @@ object RecordedCatalog {
         aPrinting(55, name = "Ovika, Enigma Goliath", oracle = 23, setCode = "one", collectorNumber = "474"),
         aPrinting(56, name = "Ovika, Enigma Goliath", oracle = 23, setCode = "fdn", collectorNumber = "663"),
         aPrinting(57, name = "Ovika, Enigma Goliath", oracle = 23, setCode = "pone", collectorNumber = "213p"),
+        aPrinting(58, name = "Ral's Reinforcements", oracle = 24, setCode = "mom", collectorNumber = "158", releasedAt = "2023-04-21"),
+        aPrinting(59, name = "Heroic Reinforcements", oracle = 25, setCode = "fdn", collectorNumber = "241", releasedAt = "2024-11-15"),
+        aPrinting(60, name = "Heroic Reinforcements", oracle = 25, setCode = "pip", collectorNumber = "218", releasedAt = "2024-03-08"),
+        aPrinting(61, name = "Heroic Reinforcements", oracle = 25, setCode = "pip", collectorNumber = "746", releasedAt = "2024-03-08"),
+        aPrinting(62, name = "Heroic Reinforcements", oracle = 25, setCode = "onc", collectorNumber = "118", releasedAt = "2023-02-10"),
     )
 
     /** Like the catalog's `names`: every card name, and each face of a card with two. */
@@ -386,6 +391,25 @@ val recordedCaptures: List<RecordedCapture> = listOf(
             line("R", 0.332, 0.731, 0.339, 0.737, 0.8),
             line("ONEEN >DoMINIK MAYER", 0.26, 0.74, 0.446, 0.749, 0.71),
             line("MKO202371zaris of tho (osíN", 0.564, 0.741, 0.748, 0.752, 0.32),
+        ),
+    ),
+    RecordedCapture(
+        description = "March of the Machine foil: the set line retains the foil star",
+        expected = "mom/158",
+        autoAccept = true,
+        template = "standard",
+        upsideDown = false,
+        lines = listOf(
+            line("Ral's Reinforcements", 0.283, 0.248, 0.59, 0.274, 0.89),
+            line("Sorcery", 0.299, 0.575, 0.378, 0.592, 0.82),
+            line("Create two 1/1 blue and red", 0.288, 0.632, 0.67, 0.652, 0.88),
+            line("Elemental creature tokens.", 0.288, 0.655, 0.646, 0.673, 0.88),
+            line("Good thing maintenance never got", 0.321, 0.695, 0.739, 0.718, 0.83),
+            line("around to decatalyzing the bithermic", 0.286, 0.718, 0.75, 0.74, 0.86),
+            line("plasma displacement conduits!\"", 0.284, 0.739, 0.685, 0.763, 0.80),
+            line("C O158", 0.274, 0.797, 0.328, 0.805, 0.67),
+            line("IM&2023 \\W'2ards ot the Coast", 0.604, 0.797, 0.806, 0.806, 0.50),
+            line("MOM*EN NLS HAMM", 0.274, 0.806, 0.443, 0.818, 0.70),
         ),
     ),
 )

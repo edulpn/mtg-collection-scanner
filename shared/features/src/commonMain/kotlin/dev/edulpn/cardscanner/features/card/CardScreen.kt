@@ -179,12 +179,13 @@ private fun AddCopyPanel(
     }
 }
 
-/** "Nonfoil · NM · German: Blitzschlag · in Unsorted". The language shows only when it isn't the printing's own. */
+/** A copy's condition, language and location, followed by its saved note when present. */
 fun copyDetails(row: CopyRow): String {
     val language = row.copy.language.takeIf { it != row.printing?.language }?.let { language ->
         languageName(language) + row.printedName?.let { ": $it" }.orEmpty()
     }
-    return listOfNotNull(finishName(row.copy.finish), row.copy.condition.name, language, "in ${row.location.name}").joinToString(" · ")
+    val summary = listOfNotNull(finishName(row.copy.finish), row.copy.condition.name, language, "in ${row.location.name}").joinToString(" · ")
+    return if (row.copy.notes.isBlank()) summary else "$summary\n${row.copy.notes}"
 }
 
 @Composable

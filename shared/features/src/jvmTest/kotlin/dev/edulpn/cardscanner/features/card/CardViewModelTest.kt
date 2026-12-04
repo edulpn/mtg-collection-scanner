@@ -156,4 +156,13 @@ class CardViewModelTest {
         assertEquals("Nonfoil · NM · Japanese · in Unsorted", copyDetails(inJapanese))
         assertEquals("Nonfoil · NM · in Unsorted", copyDetails(inEnglish))
     }
+
+    @Test
+    fun cardDetailsShowTheSavedNoteOfThatCopy() = runTest(dispatcher) {
+        app.seed(CopyAdded(aCopy(1, printing = sol).copy(condition = Condition.LP, notes = "M2b reviewed")))
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        assertEquals("Nonfoil · LP · in Unsorted\nM2b reviewed", copyDetails(loaded(vm).copies.single()))
+    }
 }

@@ -4,7 +4,6 @@ package dev.edulpn.cardscanner.domain.scan
 
 import dev.edulpn.cardscanner.domain.catalog.Finish
 import dev.edulpn.cardscanner.domain.catalog.Language
-import dev.edulpn.cardscanner.domain.catalog.Money
 import dev.edulpn.cardscanner.domain.catalog.Printing
 import dev.edulpn.cardscanner.domain.collection.Batch
 import dev.edulpn.cardscanner.domain.collection.CollectionError
@@ -15,7 +14,6 @@ import dev.edulpn.cardscanner.domain.collection.Condition
 import dev.edulpn.cardscanner.domain.collection.Container
 import dev.edulpn.cardscanner.domain.collection.ContainerId
 import dev.edulpn.cardscanner.domain.collection.Copy
-import dev.edulpn.cardscanner.domain.collection.CopyFlag
 import dev.edulpn.cardscanner.domain.collection.CopyId
 import dev.edulpn.cardscanner.domain.collection.IdGenerator
 import dev.edulpn.cardscanner.domain.collection.Zone
@@ -66,11 +64,6 @@ class CommitScan(
         val printing: Printing,
         val finish: Finish = printing.defaultFinish(),
         val language: Language = printing.language,
-        val condition: Condition = Condition.NM,
-        val pricePaid: Money? = null,
-        val acquiredOn: String? = null,
-        val notes: String = "",
-        val flags: Set<CopyFlag> = emptySet(),
     )
 
     enum class Kind {
@@ -82,6 +75,9 @@ class CommitScan(
 
         /** "Already logged" found no copy, so a new one was created: the tray marks it "added as new". */
         ADDED_AS_NEW,
+
+        /** The copy was already home and a scan correction updated its details. */
+        ALREADY_THERE,
     }
 
     sealed interface Outcome {
@@ -107,6 +103,16 @@ class CommitScan(
         request: Request,
         offList: OffListChoice? = OffListChoice.ADD_TO_MAIN,
         claimed: Set<CopyId> = emptySet(),
+    ): Outcome = commit(target, intent, request, offList, claimed, previous = null, edits = emptyList())
+
+    internal suspend fun commit(
+        target: ContainerId,
+        intent: ScanIntent,
+        request: Request,
+        offList: OffListChoice?,
+        claimed: Set<CopyId>,
+        previous: TrayItem?,
+        edits: List<ScanCopyEdit>,
     ): Outcome {
         val printing = request.printing
         printing.requireFinish(request.finish)
@@ -115,8 +121,9 @@ class CommitScan(
         var copyId: CopyId? = null
         var kind = Kind.CREATED
         var destination = target
+        val previousBatches = previous?.batchIds.orEmpty()
 
-        val batch = ledger.commit("Scan ${printing.name}") { current ->
+        val batch = ledger.commitAfterUndoing("Scan ${printing.name}", previous?.copyId, previousBatches) { current ->
             val container = current.containers[target] ?: throw CollectionError.NotFound("That folder or deck")
             val deck = container as? Container.Deck
             if (intent == ScanIntent.ALREADY_LOGGED && deck == null) {
@@ -124,41 +131,44 @@ class CommitScan(
             }
             if (deck != null && current.slotsOf(deck.id).none { it.isMissing && it.oracleId == printing.oracleId }) {
                 when (offList) {
-                    null -> return@commit emptyList()
+                    null -> return@commitAfterUndoing null
                     OffListChoice.SEND_HOME -> destination = deck.homeContainerId
                     OffListChoice.ADD_TO_MAIN -> Unit
                 }
             }
             val existing = if (intent == ScanIntent.ALREADY_LOGGED) current.bestLoggedCopy(printing, claimed) else null
-            if (existing != null && existing.containerId == destination) {
-                outcome = Outcome.AlreadyThere(existing.id, destination)
-                return@commit emptyList()
-            }
             plan(current, ids) {
                 if (existing != null) {
                     copyId = existing.id
-                    kind = Kind.MOVED
-                    moveCopy(existing.id, destination)
+                    if (existing.containerId == destination) {
+                        outcome = Outcome.AlreadyThere(existing.id, destination)
+                        kind = Kind.ALREADY_THERE
+                    } else {
+                        kind = Kind.MOVED
+                    }
+                    val corrected = edits.fold(existing) { copy, edit -> edit(copy, printing) }
+                    if (corrected != existing) emit(CollectionEvent.CopyEdited(existing, corrected))
+                    if (kind == Kind.MOVED) moveCopy(existing.id, destination)
                 } else {
                     val created = Copy(
                         id = CopyId(newId()),
                         printingId = printing.id,
                         oracleId = printing.oracleId,
                         finish = request.finish,
-                        condition = request.condition,
+                        condition = Condition.NM,
                         language = request.language,
                         containerId = destination,
                         // A copy created in a deck returns to the deck's home (spec §6.2).
                         originContainerId = deck?.homeContainerId?.takeIf { destination == deck.id },
-                        pricePaid = request.pricePaid,
-                        acquiredOn = request.acquiredOn,
-                        notes = request.notes,
-                        flags = request.flags,
+                        pricePaid = null,
+                        acquiredOn = null,
+                        notes = "",
+                        flags = emptySet(),
                         createdAt = now,
                     )
                     copyId = created.id
                     kind = if (intent == ScanIntent.ALREADY_LOGGED) Kind.ADDED_AS_NEW else Kind.CREATED
-                    emit(CollectionEvent.CopyAdded(created))
+                    emit(CollectionEvent.CopyAdded(edits.fold(created) { copy, edit -> edit(copy, printing) }))
                     if (destination == deck?.id) fillSlot(created.id, destination, Zone.MAIN, slotId = null)
                 }
             }

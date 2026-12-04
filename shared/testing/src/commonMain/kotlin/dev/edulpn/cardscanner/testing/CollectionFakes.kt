@@ -40,18 +40,20 @@ class InMemoryCollectionStore(initial: CollectionState = CollectionState.EMPTY) 
         failLoad = null
     }
 
-    override suspend fun commit(batch: Batch) {
+    override suspend fun commitAtomically(batches: List<Batch>) {
         failNextCommit?.let {
             failNextCommit = null
             throw it
         }
-        state = state.applyAll(batch.events)
-        batch.undoesBatchId?.let { undone ->
-            val index = batches.indexOfFirst { it.id == undone }
-            if (index >= 0) batches[index] = batches[index].copy(undoneByBatchId = batch.id)
+        state = batches.fold(state) { current, batch -> current.applyAll(batch.events) }
+        for (batch in batches) {
+            batch.undoesBatchId?.let { undone ->
+                val index = this.batches.indexOfFirst { it.id == undone }
+                if (index >= 0) this.batches[index] = this.batches[index].copy(undoneByBatchId = batch.id)
+            }
+            this.batches += batch
         }
-        batches += batch
-        commits++
+        commits += batches.size
         afterSave?.await()
     }
 

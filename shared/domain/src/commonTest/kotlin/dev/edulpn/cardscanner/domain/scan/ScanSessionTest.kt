@@ -295,7 +295,8 @@ class ScanSessionTest {
         val waiting = session.choose(item.id, bolt)
 
         assertEquals(TrayStatus.NOT_ON_LIST, waiting.status)
-        assertTrue(copies().isEmpty())
+        assertEquals("Signed at GP", copies().getValue(item.copyId!!).notes)
+        assertEquals(item.copyId, ledger.current().slotsOf(deck.id).single().copyId)
         session.answerOffList(OffListChoice.SEND_HOME)
 
         val corrected = copies().values.single()
@@ -305,33 +306,99 @@ class ScanSessionTest {
     }
 
     @Test
-    fun retryingAfterTheReplacementCommitFailsKeepsTheSavedDetails() = runTest {
+    fun aFailedCorrectionLeavesTheOriginalCopyAndHistoryIntactForRetry() = runTest {
         val session = start(ContainerId.UNSORTED, ScanIntent.NEW_CARDS)
         val item = session.add(sure(sol))
         session.edit(item.id) { it.copy(notes = "Signed at GP") }
 
-        // Let the correction undo the edit, then the scan. Fail only the replacement write.
-        val editUndo = CompletableDeferred<Unit>()
-        val scanUndo = CompletableDeferred<Unit>()
-        store.afterSave = editUndo
-        val correction = async {
-            assertFailsWith<IllegalStateException> { session.choose(item.id, bolt) }
-        }
-        runCurrent()
-        store.afterSave = scanUndo
-        editUndo.complete(Unit)
-        runCurrent()
-        store.afterSave = null
+        val collection = store.state
+        val history = ledger.history()
+        val tray = session.state.value
         store.failNextCommit = IllegalStateException("disk full")
-        scanUndo.complete(Unit)
-        assertEquals("disk full", correction.await().message)
+        val error = assertFailsWith<IllegalStateException> { session.choose(item.id, bolt) }
+        assertEquals("disk full", error.message)
 
-        assertEquals(TrayStatus.NEEDS_REVIEW, session.state.value.items.single().status)
-        assertTrue(copies().isEmpty())
+        assertEquals(collection, store.state)
+        assertEquals(history, ledger.history())
+        assertEquals(tray, session.state.value)
 
         session.choose(item.id, bolt)
 
         assertEquals("Signed at GP", copies().values.single().notes)
+    }
+
+    @Test
+    fun correctingToAnOwnedCopyKeepsBothItsUntouchedFieldsAndTheScanEdits() = runTest {
+        val owned = aCopy(1, printing = bolt, containerId = ContainerId.UNSORTED)
+            .copy(condition = Condition.LP, finish = Finish.ETCHED, notes = "From a draft")
+        seed(ContainerCreated(binder), ContainerCreated(deck), CopyAdded(owned))
+        val session = start(deck.id, ScanIntent.ALREADY_LOGGED)
+        val item = session.add(sure(sol))
+        val price = Money(725, Currency.USD)
+        session.edit(item.id) { it.copy(pricePaid = price, notes = "Signed at GP") }
+
+        val corrected = session.choose(item.id, bolt)
+
+        assertEquals(TrayStatus.MOVED, corrected.status)
+        assertEquals(owned.id, corrected.copyId)
+        assertEquals(owned.copy(containerId = deck.id, originContainerId = owned.containerId, pricePaid = price, notes = "Signed at GP"), copies().values.single())
+        session.undo(item.id)
+        assertEquals(owned, copies().values.single())
+    }
+
+    @Test
+    fun correctingToACopyAlreadyAtHomeSavesEditsAndUndoRestoresItsDetails() = runTest {
+        val owned = aCopy(1, printing = bolt, containerId = binder.id).copy(notes = "From a draft")
+        seed(ContainerCreated(binder), ContainerCreated(deck), SlotAdded(aSlot(1, deck.id, sol.oracleId)), CopyAdded(owned))
+        val session = start(deck.id, ScanIntent.ALREADY_LOGGED)
+        val item = session.add(sure(sol))
+        session.edit(item.id) { it.copy(flags = setOf(CopyFlag.SIGNED)) }
+
+        session.choose(item.id, bolt)
+        session.answerOffList(OffListChoice.SEND_HOME)
+
+        assertEquals(TrayStatus.ALREADY_THERE, session.state.value.items.single().status)
+        assertEquals(owned.copy(flags = setOf(CopyFlag.SIGNED)), copies().values.single())
+        session.undo(item.id)
+        assertEquals(owned, copies().values.single())
+    }
+
+    @Test
+    fun correctingAnOwnedMatchAgainCarriesOnlyTheScanEdits() = runTest {
+        val owned = aCopy(1, printing = bolt).copy(condition = Condition.LP, notes = "Signed at GP")
+        val third = aPrinting(4, name = "Llanowar Elves")
+        val fourth = aPrinting(5, name = "Giant Growth")
+        seed(ContainerCreated(binder), ContainerCreated(deck), CopyAdded(owned))
+        val session = start(deck.id, ScanIntent.ALREADY_LOGGED)
+        val item = session.add(sure(sol))
+        session.edit(item.id) { it.copy(notes = "Signed at GP") }
+        session.choose(item.id, bolt)
+
+        session.choose(item.id, third)
+        val corrected = session.choose(item.id, fourth)
+
+        assertEquals(owned, copies().getValue(owned.id))
+        val replacement = copies().getValue(corrected.copyId!!)
+        assertEquals(fourth.id, replacement.printingId)
+        assertEquals(Condition.NM, replacement.condition)
+        assertEquals("Signed at GP", replacement.notes)
+    }
+
+    @Test
+    fun aFailedOffListCorrectionReshowsTheSavedOriginalForUndoOrRetry() = runTest {
+        seed(ContainerCreated(binder), ContainerCreated(deck), SlotAdded(aSlot(1, deck.id, sol.oracleId)))
+        val session = start(deck.id, ScanIntent.NEW_CARDS)
+        val item = session.add(sure(sol))
+        session.choose(item.id, bolt)
+        store.failNextCommit = IllegalStateException("disk full")
+
+        session.answerOffList(OffListChoice.SEND_HOME)
+
+        assertEquals(item.copy(error = "disk full"), session.state.value.items.single())
+        assertEquals(item.copyId, copies().values.single().id)
+        assertEquals(OffListChoice.SEND_HOME, session.state.value.offListChoice)
+        session.undo(item.id)
+        assertTrue(copies().isEmpty())
     }
 
     @Test
@@ -431,7 +498,7 @@ class ScanSessionTest {
     }
 
     @Test
-    fun aCorrectionBlockedPartWayKeepsExactlyTheBatchesThatStand() = runTest {
+    fun aCorrectionBlockedByAnotherChangeLeavesAllOfTheOriginalBatchesStanding() = runTest {
         seed(ContainerCreated(binder))
         val session = start(ContainerId.UNSORTED, ScanIntent.NEW_CARDS)
         val item = session.add(sure(sol))
@@ -442,9 +509,9 @@ class ScanSessionTest {
         assertFailsWith<CollectionError.UndoConflict> { session.choose(item.id, bolt) }
 
         val now = session.state.value.items.single()
-        assertEquals(edited.batchIds.take(1), now.batchIds)
+        assertEquals(edited.batchIds, now.batchIds)
         assertEquals(TrayStatus.ADDED, now.status)
-        assertEquals(Finish.NONFOIL, copies().getValue(item.copyId!!).finish)
+        assertEquals(Finish.FOIL, copies().getValue(item.copyId!!).finish)
     }
 
     @Test

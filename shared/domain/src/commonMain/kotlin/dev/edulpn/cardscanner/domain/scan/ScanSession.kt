@@ -22,6 +22,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+internal typealias ScanCopyEdit = (Copy, Printing) -> Copy
+
 /** Starts scan sessions (spec §6.4): every session has a target container and an intent. */
 class StartScanSession(
     private val ledger: CollectionLedger,
@@ -70,8 +72,10 @@ class ScanSession internal constructor(
     private val mutex = Mutex()
     private val _state = MutableStateFlow(ScanSessionState(offListChoice = initialOffListChoice))
     val state: StateFlow<ScanSessionState> = _state.asStateFlow()
-    // Saved details of session-created copies that have been undone and still need a replacement.
-    private val pendingCorrections = mutableMapOf<TrayItemId, Copy>()
+    // The original scans still standing while their replacements wait for an off-list answer or a retry.
+    private val pendingCorrections = mutableMapOf<TrayItemId, TrayItem>()
+    // Edits follow the physical card even when a replacement copy already has the same value.
+    private val copyEdits = mutableMapOf<TrayItemId, MutableList<ScanCopyEdit>>()
     private val forgottenCopies = mutableSetOf<CopyId>()
 
     /**
@@ -104,35 +108,34 @@ class ScanSession internal constructor(
      * - An item that isn't committed yet is committed as that printing.
      * - A committed new copy that is the same card just changes printing, keeping its other details.
      * - Anything else (another card, or a copy "Already logged" found) is undone and committed again, keeping
-     *   the physical-copy details when the session created the copy.
+     *   the physical-copy details edited in the tray.
      */
     suspend fun choose(itemId: TrayItemId, printing: Printing): TrayItem = mutex.withLock {
         val item = item(itemId)
+        val previous = pendingCorrections[itemId] ?: item.takeIf { it.status.isCommitted }
         // A scan undone, or its card removed, from another screen: the tray lets go of it and commits afresh.
-        val copy = item.copyId?.let { ledger.current().copies[it] }
+        val copy = previous?.copyId?.let { ledger.current().copies[it] }
         // Not cancellable, as in add: a commit that was saved is always recorded in the tray.
         withContext(NonCancellable) {
             val updated = when {
-                !item.status.isCommitted -> commit(item, printing)
-                copy != null && item.printing?.id == printing.id -> item
-                copy != null && item.createdBySession && item.printing?.oracleId == printing.oracleId -> {
+                previous == null -> commit(item, printing)
+                copy != null && previous.printing?.id == printing.id -> previous
+                copy != null && previous.createdBySession && previous.printing?.oracleId == printing.oracleId -> {
                     val finish = item.finish?.takeIf { it in printing.finishes } ?: printing.defaultFinish()
                     val batch = editCopy(copy.id, printing) { it.copy(printingId = printing.id, finish = finish) }
-                    item.copy(printing = printing, finish = finish, batchIds = item.batchIds + listOfNotNull(batch?.id))
+                    previous.copy(printing = printing, finish = finish, batchIds = previous.batchIds + listOfNotNull(batch?.id))
                 }
                 else -> {
-                    val undone = undoBatches(item)
-                    val pending = if (item.createdBySession) {
-                        if (copy != null) pendingCorrections[item.id] = copy
-                        undone
+                    val pending = if (previous.createdBySession || previous != item) {
+                        item
                     } else {
-                        // A copy "Already logged" found brought its own finish and language. Reset them before
-                        // committing so a retry also uses what was read from the card.
-                        replace(undone.copy(finish = null, language = item.reading.language))
+                        // The owned copy brought its own finish and language. Use the scan's reading instead.
+                        item.copy(finish = null, language = item.reading.language)
                     }
-                    commit(pending, printing)
+                    commit(pending, printing, previous)
                 }
             }
+            if (updated.status.isCommitted) pendingCorrections.remove(itemId)
             replace(updated)
         }
     }
@@ -143,13 +146,13 @@ class ScanSession internal constructor(
         val printing = item.printing ?: throw CollectionError.InvalidOperation("Pick the card first.")
         printing.requireFinish(finish)
         val copyId = item.copyId
-        val updated = if (copyId == null) {
-            item.copy(finish = finish)
-        } else {
-            val batch = editCopy(copyId, printing) { it.copy(finish = finish) }
-            item.copy(finish = finish, batchIds = item.batchIds + listOfNotNull(batch?.id))
+        withContext(NonCancellable) {
+            val batch = copyId?.let { editCopy(it, printing) { copy -> copy.copy(finish = finish) } }
+            copyEdits.getOrPut(itemId) { mutableListOf() }.add { copy, destination ->
+                if (copy.printingId == destination.id && finish in destination.finishes) copy.copy(finish = finish) else copy
+            }
+            replace(item.copy(finish = finish, batchIds = item.batchIds + listOfNotNull(batch?.id)))
         }
-        replace(updated)
     }
 
     /** "More options" on a committed item: condition, language, price paid, date acquired, notes and flags. */
@@ -157,9 +160,30 @@ class ScanSession internal constructor(
         val item = item(itemId)
         val copyId = item.copyId ?: throw CollectionError.InvalidOperation("Pick the card first.")
         val printing = item.printing ?: throw CollectionError.InvalidOperation("Pick the card first.")
-        val batch = editCopy(copyId, printing, change)
-        val copy = ledger.current().copies.getValue(copyId)
-        replace(item.copy(finish = copy.finish, language = copy.language, batchIds = item.batchIds + listOfNotNull(batch?.id)))
+        withContext(NonCancellable) {
+            lateinit var original: Copy
+            lateinit var edited: Copy
+            val batch = editCopy(copyId, printing) { copy ->
+                original = copy
+                edited = change(copy)
+                edited
+            }
+            if (batch != null) copyEdits.getOrPut(itemId) { mutableListOf() }.add(copyEdit(original, edited))
+            replace(item.copy(finish = edited.finish, language = edited.language, batchIds = item.batchIds + listOfNotNull(batch?.id)))
+        }
+    }
+
+    private fun copyEdit(before: Copy, after: Copy): ScanCopyEdit = { copy, printing ->
+        val editedFinish = after.finish.takeIf { it != before.finish && copy.printingId == printing.id && it in printing.finishes }
+        copy.copy(
+            finish = editedFinish ?: copy.finish,
+            condition = if (after.condition != before.condition) after.condition else copy.condition,
+            language = if (after.language != before.language) after.language else copy.language,
+            pricePaid = if (after.pricePaid != before.pricePaid) after.pricePaid else copy.pricePaid,
+            acquiredOn = if (after.acquiredOn != before.acquiredOn) after.acquiredOn else copy.acquiredOn,
+            notes = if (after.notes != before.notes) after.notes else copy.notes,
+            flags = copy.flags - (before.flags - after.flags) + (after.flags - before.flags),
+        )
     }
 
     /**
@@ -234,33 +258,33 @@ class ScanSession internal constructor(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        item.copy(status = TrayStatus.NEEDS_REVIEW, printing = printing, error = e.message ?: "The card couldn't be saved.")
+        val error = e.message ?: "The card couldn't be saved."
+        pendingCorrections.remove(item.id)?.copy(error = error)
+            ?: item.copy(status = TrayStatus.NEEDS_REVIEW, printing = printing, error = error)
     }
 
-    private suspend fun commit(item: TrayItem, printing: Printing): TrayItem {
+    private suspend fun commit(item: TrayItem, printing: Printing, previous: TrayItem? = pendingCorrections[item.id]): TrayItem {
         val finish = item.finish?.takeIf { it in printing.finishes } ?: printing.defaultFinish()
         // A language read off the card or set by the user is kept; one that only came from the earlier guess is not.
         val language = item.language?.takeIf { it != item.printing?.language } ?: printing.language
         val pending = item.copy(printing = printing, finish = finish, language = language, error = null)
-        val original = pendingCorrections[item.id]
         val request = CommitScan.Request(printing, finish, language)
-        val withDetails = if (original == null) request else request.copy(
-            condition = original.condition,
-            pricePaid = original.pricePaid,
-            acquiredOn = original.acquiredOn,
-            notes = original.notes,
-            flags = original.flags,
-        )
         // Copies the tray's other items stand for can't also be this card ("Already logged").
-        val claimed = _state.value.items.filter { it.id != item.id }.mapNotNull { it.copyId }.toSet() + forgottenCopies
-        val updated = when (val outcome = commitScan(target, intent, withDetails, _state.value.offListChoice, claimed)) {
-            CommitScan.Outcome.NotOnList -> pending.copy(status = TrayStatus.NOT_ON_LIST)
+        val claimed = (_state.value.items + pendingCorrections.values)
+            .filter { it.id != item.id }.mapNotNull { it.copyId }.toSet() + forgottenCopies
+        val edits = copyEdits[item.id].orEmpty()
+        val updated = when (val outcome = commitScan.commit(target, intent, request, _state.value.offListChoice, claimed, previous, edits)) {
+            CommitScan.Outcome.NotOnList -> {
+                if (previous != null) pendingCorrections[item.id] = previous
+                pending.copy(status = TrayStatus.NOT_ON_LIST, copyId = null, containerId = null, batchIds = emptyList())
+            }
             is CommitScan.Outcome.AlreadyThere -> pending.showing(outcome.copyId, outcome.containerId, TrayStatus.ALREADY_THERE)
             is CommitScan.Outcome.Committed -> {
                 val status = when (outcome.kind) {
                     CommitScan.Kind.CREATED -> TrayStatus.ADDED
                     CommitScan.Kind.MOVED -> TrayStatus.MOVED
                     CommitScan.Kind.ADDED_AS_NEW -> TrayStatus.ADDED_AS_NEW
+                    CommitScan.Kind.ALREADY_THERE -> TrayStatus.ALREADY_THERE
                 }
                 pending.showing(outcome.copyId, outcome.containerId, status).copy(batchIds = listOf(outcome.batch.id))
             }
@@ -309,7 +333,8 @@ class ScanSession internal constructor(
     }
 
     private fun remove(item: TrayItem) {
-        pendingCorrections.remove(item.id)
+        pendingCorrections.remove(item.id)?.copyId?.let { forgottenCopies += it }
+        copyEdits.remove(item.id)
         _state.value = _state.value.copy(items = _state.value.items.filterNot { it.id == item.id })
     }
 }

@@ -33,15 +33,17 @@ class SqlCollectionStore(
         )
     }
 
-    override suspend fun commit(batch: Batch) {
+    override suspend fun commitAtomically(batches: List<Batch>) {
         withContext(io) {
             database.transaction {
-                batch.events.forEach(::write)
-                queries.insertBatch(batch.id.value, batch.label, batch.createdAt.toString(), batch.undoesBatchId?.value)
-                batch.events.forEachIndexed { position, event ->
-                    queries.insertEvent(batch.id.value, position.toLong(), encodeEvent(event))
+                for (batch in batches) {
+                    batch.events.forEach(::write)
+                    queries.insertBatch(batch.id.value, batch.label, batch.createdAt.toString(), batch.undoesBatchId?.value)
+                    batch.events.forEachIndexed { position, event ->
+                        queries.insertEvent(batch.id.value, position.toLong(), encodeEvent(event))
+                    }
+                    batch.undoesBatchId?.let { queries.markUndone(batch.id.value, it.value) }
                 }
-                batch.undoesBatchId?.let { queries.markUndone(batch.id.value, it.value) }
             }
         }
     }

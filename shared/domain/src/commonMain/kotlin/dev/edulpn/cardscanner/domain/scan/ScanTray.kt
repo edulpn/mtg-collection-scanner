@@ -16,10 +16,10 @@ value class TrayItemId(val value: String) {
 
 /** Where a scanned card stands (spec §5.8, §6.4). */
 enum class TrayStatus {
-    /** Recognition wasn't sure, failed, or the commit failed. Nothing is in the collection until the user picks the card. */
+    /** Recognition wasn't sure, failed, or the first attempt to save the card failed. */
     NEEDS_REVIEW,
 
-    /** Recognized, but the deck's list doesn't have it and the user hasn't said yet what happens to such cards. */
+    /** The user hasn't said where off-list cards go yet. In a correction, the original is still saved. */
     NOT_ON_LIST,
 
     /** Resolved: a new copy was created. */
@@ -31,7 +31,7 @@ enum class TrayStatus {
     /** "Already logged" found no copy to move, so a new one was created. */
     ADDED_AS_NEW,
 
-    /** "Already logged" found the copy already where it belongs; nothing changed. */
+    /** "Already logged" found the copy already where it belongs. It may carry edits from a corrected scan. */
     ALREADY_THERE;
 
     /** True once the card is in the collection where the session put it. */
@@ -55,7 +55,7 @@ data class TrayItem(
     val containerId: ContainerId? = null,
     /** The batches this item made, oldest first. Undoing the item undoes them newest first. */
     val batchIds: List<BatchId> = emptyList(),
-    /** Why the last automatic commit failed. The item then needs review, and choosing a card tries again. */
+    /** Why the last automatic commit failed. Choosing a card tries again. */
     val error: String? = null,
 )
 

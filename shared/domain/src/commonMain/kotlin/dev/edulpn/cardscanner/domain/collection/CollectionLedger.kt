@@ -56,7 +56,7 @@ class CollectionLedger(
         if (events.isEmpty()) return@withLock null
         val next = current.applyAll(events)
         val batch = Batch(BatchId(ids.next()), label, clock.now(), events)
-        persist(batch, next)
+        persist(listOf(batch), next)
         batch
     }
 
@@ -68,15 +68,49 @@ class CollectionLedger(
         val current = loaded()
         val target = store.batch(batchId) ?: throw CollectionError.NotFound("That change")
         if (target.undoneByBatchId != null) throw CollectionError.UndoConflict("it was already undone.")
-        val inverse = target.events.asReversed().map { it.inverse() }
-        val next = try {
-            current.applyAll(inverse)
-        } catch (_: CollectionError.InvalidOperation) {
-            throw CollectionError.UndoConflict("later changes depend on it.")
-        }
-        val batch = Batch(BatchId(ids.next()), undoLabel(target.label), clock.now(), inverse, undoesBatchId = target.id)
-        persist(batch, next)
+        val batch = undoBatch(target)
+        persist(listOf(batch), applyUndo(current, batch))
         batch
+    }
+
+    /**
+     * Plans a scan against the state after undoing the previous scan and its edits, newest first. Returning null
+     * leaves the original standing, for example while waiting for an off-list answer. Otherwise the inverses and
+     * any replacement are saved together.
+     */
+    internal suspend fun commitAfterUndoing(
+        label: String,
+        copyId: CopyId?,
+        previous: List<BatchId>,
+        plan: (CollectionState) -> List<CollectionEvent>?,
+    ): Batch? = mutex.withLock {
+        var current = loaded()
+        val inverses = mutableListOf<Batch>()
+        if (copyId in current.copies) {
+            for (id in previous.asReversed()) {
+                val standing = standingBatch(id) ?: continue
+                val target = store.batch(standing) ?: throw CollectionError.NotFound("That change")
+                val undo = undoBatch(target)
+                current = applyUndo(current, undo)
+                inverses += undo
+            }
+        }
+        val events = plan(current) ?: return@withLock null
+        val replacement = events.takeIf { it.isNotEmpty() }?.let { Batch(BatchId(ids.next()), label, clock.now(), it) }
+        val batches = inverses + listOfNotNull(replacement)
+        if (batches.isNotEmpty()) persist(batches, current.applyAll(events))
+        replacement
+    }
+
+    private fun undoBatch(target: Batch): Batch = Batch(
+        BatchId(ids.next()), undoLabel(target.label), clock.now(),
+        target.events.asReversed().map { it.inverse() }, undoesBatchId = target.id,
+    )
+
+    private fun applyUndo(current: CollectionState, batch: Batch): CollectionState = try {
+        current.applyAll(batch.events)
+    } catch (_: CollectionError.InvalidOperation) {
+        throw CollectionError.UndoConflict("later changes depend on it.")
     }
 
     suspend fun history(limit: Int = 200): List<BatchSummary> = store.history(limit)
@@ -129,15 +163,15 @@ class CollectionLedger(
     }
 
     /**
-     * Writes [batch], publishes [next] and announces the batch. All three run even if the caller is cancelled: a write
+     * Writes [batches], publishes [next] and announces the batches. All three run even if the caller is cancelled: a write
      * can finish after the caller's scope is gone (a screen closed), and the published state must never fall behind
      * what was saved.
      */
-    private suspend fun persist(batch: Batch, next: CollectionState) {
+    private suspend fun persist(batches: List<Batch>, next: CollectionState) {
         withContext(NonCancellable) {
-            store.commit(batch)
+            store.commitAtomically(batches)
             _state.value = next
-            _committed.tryEmit(batch)
+            batches.forEach { _committed.tryEmit(it) }
         }
     }
 
